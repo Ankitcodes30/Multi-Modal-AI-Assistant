@@ -1,0 +1,21 @@
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environment variables & secrets (NEVER PUSH THIS!)
+.env
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Temp files
+temp_audio/
+*.mp3
+*.wav
