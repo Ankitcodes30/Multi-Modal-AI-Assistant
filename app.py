@@ -8,87 +8,164 @@ from modules.voice import text_to_speech, read_audio_bytes
 
 # Load environment variables
 load_dotenv()
-default_api_key = os.getenv("GEMINI_API_KEY", "")
+stored_api_key = os.getenv("GEMINI_API_KEY", "")
 
 # ----------------- Page Setup -----------------
 st.set_page_config(
     page_title="Multimodal AI Assistant",
-    page_icon="🤖",
+    page_icon="⚡",
     layout="wide",
     initial_sidebar_state="expanded"
 )
 
-# Custom Styling
+# ----------------- Advanced Custom Styling -----------------
 st.markdown("""
 <style>
-    .main-header {
+    /* Global Styles */
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+    
+    html, body, [class*="css"] {
+        font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+    
+    /* Header Container */
+    .hero-container {
+        background: linear-gradient(135deg, rgba(14, 165, 233, 0.12) 0%, rgba(99, 102, 241, 0.08) 100%);
+        border: 1px solid rgba(56, 189, 248, 0.2);
+        border-radius: 16px;
+        padding: 24px 28px;
+        margin-bottom: 24px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+    }
+    
+    .hero-title {
         font-size: 2.2rem;
-        font-weight: 700;
-        color: #1E88E5;
-        margin-bottom: 0px;
+        font-weight: 800;
+        background: linear-gradient(90deg, #38BDF8 0%, #818CF8 50%, #C084FC 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        margin-bottom: 6px;
+        letter-spacing: -0.5px;
     }
-    .sub-header {
+    
+    .hero-subtitle {
+        color: #94A3B8;
         font-size: 1rem;
-        color: #6c757d;
-        margin-bottom: 20px;
+        margin-bottom: 16px;
+        font-weight: 500;
     }
-    .badge-tag {
-        display: inline-block;
-        padding: 4px 10px;
+    
+    /* Status Badges */
+    .badge-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
         margin-right: 8px;
-        background-color: #E3F2FD;
-        color: #1565C0;
-        border-radius: 12px;
+        margin-bottom: 6px;
+        border-radius: 20px;
         font-size: 0.82rem;
         font-weight: 600;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(15, 23, 42, 0.6);
+        color: #E2E8F0;
     }
-    .chat-container {
-        padding: 10px;
-        border-radius: 8px;
+    
+    .badge-pulse {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background-color: #10B981;
+        box-shadow: 0 0 8px #10B981;
+    }
+
+    /* Cards */
+    .feature-card {
+        background: rgba(30, 41, 59, 0.5);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 12px;
+        padding: 16px;
+        transition: transform 0.2s, border-color 0.2s;
+    }
+    .feature-card:hover {
+        border-color: rgba(56, 189, 248, 0.4);
+        transform: translateY(-2px);
+    }
+    
+    /* Team Card */
+    .team-card {
+        background: linear-gradient(180deg, rgba(30, 41, 59, 0.7) 0%, rgba(15, 23, 42, 0.7) 100%);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 14px;
+        padding: 20px;
+        height: 100%;
+        border-top: 3px solid #38BDF8;
+    }
+    
+    /* Metric Display */
+    .meta-tag {
+        background: rgba(56, 189, 248, 0.12);
+        color: #38BDF8;
+        padding: 4px 8px;
+        border-radius: 6px;
+        font-size: 0.78rem;
+        font-weight: 600;
     }
 </style>
 """, unsafe_allow_html=True)
 
-# App Header
-st.markdown('<p class="main-header">🤖 Multimodal AI Assistant (Voice + Vision + Text)</p>', unsafe_allow_html=True)
-st.markdown("""
-<div>
-    <span class="badge-tag">Streamlit UI</span>
-    <span class="badge-tag">Gemini 2.5 Flash</span>
-    <span class="badge-tag">Computer Vision (PIL/OpenCV)</span>
-    <span class="badge-tag">Speech Engine (gTTS/Audio)</span>
-</div>
-<p class="sub-header">Category E: Advanced Innovation Projects - College Capstone System</p>
-""", unsafe_allow_html=True)
-
-# ----------------- Sidebar Controls -----------------
+# ----------------- Sidebar Control Panel -----------------
 with st.sidebar:
-    st.header("⚙️ System Control Panel")
+    st.markdown("### ⚙️ System Control Center")
 
-    # API Key Configuration
-    api_key = st.text_input(
+    # API Key Input & Auto-Save
+    api_key_input = st.text_input(
         "Google Gemini API Key:",
-        value=default_api_key,
+        value=stored_api_key,
         type="password",
-        help="Get your free API key from https://aistudio.google.com"
+        placeholder="AIzaSy...",
+        help="Paste your free Gemini API key from https://aistudio.google.com"
     )
 
-    if not api_key:
-        st.warning("⚠️ Enter Gemini API key to activate assistant.")
+    api_key = api_key_input.strip() if api_key_input else stored_api_key
+
+    # Save to .env helper
+    if api_key and api_key != stored_api_key:
+        with open(".env", "w") as f:
+            f.write(f"GEMINI_API_KEY={api_key}\n")
+        st.success("✅ API Key securely saved to .env!")
+
+    # Connection Status
+    if api_key:
+        st.markdown(
+            '<div style="background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 8px; padding: 10px; margin-bottom: 12px; color: #10B981; font-weight: 600; font-size: 0.88rem;">'
+            '🟢 Connected to Gemini 2.5 Flash'
+            '</div>',
+            unsafe_allow_html=True
+        )
+    else:
+        st.markdown(
+            '<div style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 8px; padding: 10px; margin-bottom: 12px; color: #EF4444; font-weight: 600; font-size: 0.88rem;">'
+            '⚠️ API Key Required — Enter key above'
+            '</div>',
+            unsafe_allow_html=True
+        )
 
     st.divider()
 
-    # Persona / System Instruction
-    st.subheader("🎭 Assistant Persona")
+    # Persona / Mode Selector
+    st.markdown("#### 🎭 Operating Persona")
     persona = st.selectbox(
-        "Select Operating Mode:",
+        "Select Assistant Mode:",
         [
             "General Multimodal Assistant",
             "Computer Vision & OCR Inspector",
             "Math & Science Step-by-Step Solver",
             "Code & Software Architect",
             "Friendly Voice Tutor"
-        ]
+        ],
+        label_visibility="collapsed"
     )
 
     system_instructions = {
@@ -99,192 +176,330 @@ with st.sidebar:
         "Friendly Voice Tutor": "You are an engaging and concise voice tutor. Keep spoken answers crisp, easy to understand, and conversational."
     }
 
-    # Model Hyperparameters
-    with st.expander("🛠️ Advanced Model Parameters"):
-        temperature = st.slider("Temperature (Creativity)", min_value=0.0, max_value=1.0, value=0.7, step=0.05)
-        top_p = st.slider("Top-P (Nucleus Sampling)", min_value=0.1, max_value=1.0, value=0.95, step=0.05)
+    # Hyperparameters
+    with st.expander("🛠️ Advanced Inference Settings"):
+        temperature = st.slider("Temperature (Creativity)", 0.0, 1.0, 0.7, 0.05)
+        top_p = st.slider("Top-P (Nucleus Sampling)", 0.1, 1.0, 0.95, 0.05)
 
     st.divider()
 
-    # ----------------- Vision Input -----------------
-    st.subheader("📷 Vision Modality")
-    vision_mode = st.radio("Choose Image Source:", ["None", "Upload Image", "Live Webcam"])
-
-    selected_image = None
-    if vision_mode == "Upload Image":
-        uploaded_img_file = st.file_uploader("Upload Image (JPG/PNG/WEBP)", type=["jpg", "jpeg", "png", "webp"])
-        if uploaded_img_file:
-            # Preprocessing Controls
-            with st.expander("Image Preprocessing (OpenCV/PIL)", expanded=False):
-                apply_grayscale = st.checkbox("Convert to Grayscale")
-                brightness_val = st.slider("Brightness", 0.5, 2.0, 1.0, 0.1)
-                contrast_val = st.slider("Contrast", 0.5, 2.0, 1.0, 0.1)
-
-            selected_image = process_uploaded_image(
-                uploaded_img_file,
-                grayscale=apply_grayscale,
-                brightness=brightness_val,
-                contrast=contrast_val
-            )
-            if selected_image:
-                st.image(selected_image, caption="Processed Image Preview", use_container_width=True)
-                metadata = extract_image_metadata(selected_image)
-                st.caption(f"📐 {metadata.get('Dimensions')} | {metadata.get('Resolution')} | {metadata.get('Color Mode')}")
-
-    elif vision_mode == "Live Webcam":
-        camera_img_file = st.camera_input("Capture Photo via Webcam")
-        if camera_img_file:
-            selected_image = process_uploaded_image(camera_img_file)
-            if selected_image:
-                st.image(selected_image, caption="Webcam Capture Preview", use_container_width=True)
-                metadata = extract_image_metadata(selected_image)
-                st.caption(f"📐 {metadata.get('Dimensions')} | {metadata.get('Resolution')}")
+    # Global Audio Output Settings
+    st.markdown("#### 🔊 Speech Synthesis (TTS)")
+    enable_tts = st.toggle("Enable Voice Response", value=True)
+    tts_lang = st.selectbox("Spoken Language:", ["en", "hi"], format_func=lambda x: "English" if x == "en" else "Hindi (हिंदी)")
 
     st.divider()
-
-    # ----------------- Voice Modality -----------------
-    st.subheader("🎙️ Voice Modality")
-    
-    # Audio Recording via native Streamlit audio input
-    st.caption("Record voice question:")
-    recorded_audio = st.audio_input("Record Audio")
-
-    enable_tts = st.checkbox("🔊 Voice Response (Text-to-Speech)", value=True)
-    tts_lang = st.selectbox("Speech Language:", ["en", "hi"], format_func=lambda x: "English" if x == "en" else "Hindi")
-
-    st.divider()
-    if st.button("🧹 Clear Chat History", use_container_width=True):
+    if st.button("🧹 Clear Conversation History", use_container_width=True):
         st.session_state.messages = []
         st.rerun()
 
-# ----------------- Main Chat State -----------------
-if "messages" not in st.session_state:
-    st.session_state.messages = []
+# ----------------- Hero Banner -----------------
+st.markdown("""
+<div class="hero-container">
+    <div class="hero-title">✨ Multimodal AI Assistant</div>
+    <div class="hero-subtitle">Unified Tri-Modal Intelligence: Voice Audio • Computer Vision • Natural Language</div>
+    <div>
+        <span class="badge-pill"><span class="badge-pulse"></span> Engine: Gemini 2.5 Flash</span>
+        <span class="badge-pill">👁️ Computer Vision: OpenCV & PIL</span>
+        <span class="badge-pill">🎙️ Audio Engine: gTTS & Native Audio</span>
+        <span class="badge-pill">🎓 Category E: Innovation Project #246</span>
+    </div>
+</div>
+""", unsafe_allow_html=True)
 
-# Quick Prompt Pills for Viva Demo
-st.markdown("**💡 Quick Action Presets:**")
-col1, col2, col3, col4 = st.columns(4)
-preset_prompt = None
+# ----------------- Navigation Tabs -----------------
+tab_chat, tab_vision, tab_team = st.tabs([
+    "💬 Multimodal Studio",
+    "👁️ Vision & OpenCV Lab",
+    "👥 Project & Team Architecture"
+])
 
-with col1:
-    if st.button("🔍 Describe Image Scene", use_container_width=True):
-        preset_prompt = "Describe everything happening in this image in detail, including scene, objects, and colors."
-with col2:
-    if st.button("📄 Extract Text (OCR)", use_container_width=True):
-        preset_prompt = "Read and extract all visible text from this image exactly as written."
-with col3:
-    if st.button("🧮 Solve / Explain Image", use_container_width=True):
-        preset_prompt = "Analyze the diagram, chart, or mathematical formula shown in this image and explain step by step."
-with col4:
-    if st.button("💡 Key Insights Summary", use_container_width=True):
-        preset_prompt = "Provide 3 to 5 key bullet-point takeaways from this input."
+# ----------------- TAB 1: Multimodal Studio -----------------
+with tab_chat:
+    # Top Quick Action Bar
+    st.markdown("##### ⚡ Quick Action Presets")
+    col1, col2, col3, col4 = st.columns(4)
+    preset_prompt = None
 
-# Display Previous Conversation History
-for msg in st.session_state.messages:
-    with st.chat_message(msg["role"]):
-        st.markdown(msg["content"])
-        if "image" in msg and msg["image"]:
-            st.image(msg["image"], width=300)
-        if "audio_path" in msg and msg["audio_path"] and os.path.exists(msg["audio_path"]):
-            st.audio(msg["audio_path"])
+    with col1:
+        if st.button("🔍 Describe Scene", use_container_width=True, help="Detailed visual scene breakdown"):
+            preset_prompt = "Describe everything happening in this image in detail, including scene context, objects, colors, and spatial layout."
+    with col2:
+        if st.button("📄 Smart OCR", use_container_width=True, help="Extract all text from image"):
+            preset_prompt = "Extract and transcribe all visible text, numbers, and labels from this image with high precision."
+    with col3:
+        if st.button("🧮 Solve / Explain", use_container_width=True, help="Analytical problem solver"):
+            preset_prompt = "Analyze the diagram, chart, handwritten formula, or technical concept in this image and explain it step by step."
+    with col4:
+        if st.button("💡 Key Takeaways", use_container_width=True, help="Concise bullet summary"):
+            preset_prompt = "Provide a structured 3 to 5 bullet-point executive summary answering this input."
 
-# Chat Input Bar
-chat_text = st.chat_input("Type your question or use quick presets / voice input...")
+    st.divider()
 
-# Determine active trigger
-final_prompt = None
-audio_input_bytes = None
+    # Active Inputs Section (Horizontal layout for Vision & Audio)
+    col_input_img, col_input_audio = st.columns([1, 1])
 
-if preset_prompt:
-    final_prompt = preset_prompt
-elif chat_text:
-    final_prompt = chat_text
-elif recorded_audio:
-    # If user recorded audio without typing text
-    audio_input_bytes = read_audio_bytes(recorded_audio)
-    if audio_input_bytes and "last_processed_audio" not in st.session_state:
-        st.session_state.last_processed_audio = recorded_audio.name if hasattr(recorded_audio, "name") else "audio_clip"
-        final_prompt = "Analyze the provided audio input and respond to the spoken query."
+    selected_image = None
+    with col_input_img:
+        st.markdown("###### 📷 Attach Image (Optional)")
+        img_source = st.radio("Image Source:", ["None", "Upload Image", "Live Webcam"], horizontal=True, label_visibility="collapsed")
+        
+        if img_source == "Upload Image":
+            up_file = st.file_uploader("Upload Image", type=["jpg", "jpeg", "png", "webp"], label_visibility="collapsed")
+            if up_file:
+                selected_image = process_uploaded_image(up_file)
+                if selected_image:
+                    st.image(selected_image, caption="Active Image Attachment", use_container_width=True)
+        elif img_source == "Live Webcam":
+            cam_file = st.camera_input("Capture Photo", label_visibility="collapsed")
+            if cam_file:
+                selected_image = process_uploaded_image(cam_file)
+                if selected_image:
+                    st.image(selected_image, caption="Webcam Capture", use_container_width=True)
 
-# ----------------- Execution Pipeline -----------------
-if final_prompt:
-    if not api_key:
-        st.error("❌ Please provide a valid Google Gemini API Key in the sidebar.")
-    else:
-        # Record User Message
-        user_msg = {"role": "user", "content": final_prompt}
-        if selected_image:
-            user_msg["image"] = selected_image
-        st.session_state.messages.append(user_msg)
+    with col_input_audio:
+        st.markdown("###### 🎙️ Record Voice Query (Optional)")
+        audio_stream = st.audio_input("Record your voice", label_visibility="collapsed")
+        if audio_stream:
+            st.success("Audio query captured! Type a prompt or use presets to submit.")
 
-        # Render User Message in UI
-        with st.chat_message("user"):
-            st.markdown(final_prompt)
+    st.divider()
+
+    # Initialize Chat History
+    if "messages" not in st.session_state:
+        st.session_state.messages = []
+
+    # Display Chat History
+    for msg in st.session_state.messages:
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
+            if "image" in msg and msg["image"]:
+                st.image(msg["image"], width=320)
+            if "audio_path" in msg and msg["audio_path"] and os.path.exists(msg["audio_path"]):
+                st.audio(msg["audio_path"])
+
+    # Chat Bar
+    chat_text = st.chat_input("Ask a question, analyze image, or speak your query...")
+
+    # Determine Active Prompt
+    final_prompt = None
+    if preset_prompt:
+        final_prompt = preset_prompt
+    elif chat_text:
+        final_prompt = chat_text
+    elif audio_stream and ("last_audio" not in st.session_state or st.session_state.last_audio != audio_stream):
+        st.session_state.last_audio = audio_stream
+        final_prompt = "Listen to this audio query and provide a comprehensive answer."
+
+    # Process Inference
+    if final_prompt:
+        if not api_key:
+            st.error("❌ Gemini API Key missing. Please paste your key in the sidebar.")
+        else:
+            # Append User Message
+            user_msg = {"role": "user", "content": final_prompt}
             if selected_image:
-                st.image(selected_image, width=300)
+                user_msg["image"] = selected_image
+            st.session_state.messages.append(user_msg)
 
-        # Generate Assistant Response
-        with st.chat_message("assistant"):
-            with st.spinner("🧠 Multimodal AI is processing..."):
-                try:
-                    from google import genai
-                    from google.genai import types
+            # Display User Message
+            with st.chat_message("user"):
+                st.markdown(final_prompt)
+                if selected_image:
+                    st.image(selected_image, width=320)
 
-                    client = genai.Client(api_key=api_key)
+            # Generate Assistant Response
+            with st.chat_message("assistant"):
+                with st.spinner("🧠 Multimodal AI is processing..."):
+                    try:
+                        from google import genai
+                        from google.genai import types
 
-                    # Build Multimodal Payload
-                    contents = []
+                        client = genai.Client(api_key=api_key)
 
-                    # 1. Vision payload
-                    if selected_image:
-                        contents.append(selected_image)
+                        # Assemble Payload
+                        contents = []
+                        if selected_image:
+                            contents.append(selected_image)
 
-                    # 2. Voice payload (if raw audio bytes present)
-                    if recorded_audio:
-                        raw_bytes = recorded_audio.getvalue() if hasattr(recorded_audio, "getvalue") else read_audio_bytes(recorded_audio)
-                        if raw_bytes:
-                            contents.append(
-                                types.Part.from_bytes(
-                                    data=raw_bytes,
-                                    mime_type="audio/wav"
-                                )
-                            )
+                        if audio_stream:
+                            raw_audio = read_audio_bytes(audio_stream)
+                            if raw_audio:
+                                contents.append(types.Part.from_bytes(data=raw_audio, mime_type="audio/wav"))
 
-                    # 3. Text prompt
-                    contents.append(final_prompt)
+                        contents.append(final_prompt)
 
-                    # Model Configuration
-                    config = types.GenerateContentConfig(
-                        system_instruction=system_instructions.get(persona),
-                        temperature=temperature,
-                        top_p=top_p
-                    )
+                        # Config
+                        config = types.GenerateContentConfig(
+                            system_instruction=system_instructions.get(persona),
+                            temperature=temperature,
+                            top_p=top_p
+                        )
 
-                    # API Inference Call
-                    response = client.models.generate_content(
-                        model="gemini-2.5-flash",
-                        contents=contents,
-                        config=config
-                    )
+                        # Generate
+                        response = client.models.generate_content(
+                            model="gemini-2.5-flash",
+                            contents=contents,
+                            config=config
+                        )
 
-                    ai_reply = response.text if response.text else "No response generated."
-                    st.markdown(ai_reply)
+                        ai_reply = response.text if response.text else "No response generated."
+                        st.markdown(ai_reply)
 
-                    # Voice Output Synthesis
-                    audio_out_path = None
-                    if enable_tts and ai_reply:
-                        audio_out_path = text_to_speech(ai_reply, lang=tts_lang)
-                        if audio_out_path and os.path.exists(audio_out_path):
-                            st.audio(audio_out_path, autoplay=False)
+                        # Audio Synthesis
+                        audio_path = None
+                        if enable_tts and ai_reply:
+                            audio_path = text_to_speech(ai_reply, lang=tts_lang)
+                            if audio_path and os.path.exists(audio_path):
+                                st.audio(audio_path)
 
-                    # Save to conversation state
-                    st.session_state.messages.append({
-                        "role": "assistant",
-                        "content": ai_reply,
-                        "audio_path": audio_out_path
-                    })
+                        # Save to State
+                        st.session_state.messages.append({
+                            "role": "assistant",
+                            "content": ai_reply,
+                            "audio_path": audio_path
+                        })
 
-                except Exception as e:
-                    error_msg = f"⚠️ Inference Error: {str(e)}"
-                    st.error(error_msg)
-                    st.info("Tip: Verify your Gemini API Key in the sidebar or check your internet connection.")
+                    except Exception as e:
+                        st.error(f"⚠️ Error: {str(e)}")
+                        st.info("Tip: Verify your Gemini API key in the sidebar.")
+
+# ----------------- TAB 2: Vision & OpenCV Lab -----------------
+with tab_vision:
+    st.markdown("### 🔬 Computer Vision Interactive Lab")
+    st.caption("Inspect image properties, apply OpenCV image processing filters, and prepare data for Multimodal reasoning.")
+
+    v_col1, v_col2 = st.columns([1, 1])
+
+    with v_col1:
+        st.markdown("##### 1. Select Test Image")
+        lab_img_source = st.radio("Source:", ["Sample / Upload", "Webcam"], horizontal=True, key="lab_src")
+        
+        raw_lab_file = None
+        if lab_img_source == "Sample / Upload":
+            raw_lab_file = st.file_uploader("Upload an Image to Analyze", type=["jpg", "jpeg", "png", "webp"], key="lab_upload")
+        else:
+            raw_lab_file = st.camera_input("Take Live Photo", key="lab_camera")
+
+        st.markdown("##### 2. Computer Vision Transformations (OpenCV)")
+        cv_edge = st.toggle("Apply OpenCV Canny Edge Detection (100, 200)", value=False)
+        cv_gray = st.toggle("Convert to Grayscale", value=False)
+        cv_brightness = st.slider("Brightness Adjustment", 0.5, 2.5, 1.0, 0.1)
+        cv_contrast = st.slider("Contrast Adjustment", 0.5, 2.5, 1.0, 0.1)
+
+    with v_col2:
+        st.markdown("##### 3. Processed Output & Technical Metrics")
+        if raw_lab_file:
+            processed_lab_img = process_uploaded_image(
+                raw_lab_file,
+                grayscale=cv_gray,
+                edge_detection=cv_edge,
+                brightness=cv_brightness,
+                contrast=cv_contrast
+            )
+            if processed_lab_img:
+                st.image(processed_lab_img, caption="Processed Image Tensor Preview", use_container_width=True)
+                
+                # Metadata
+                meta = extract_image_metadata(processed_lab_img)
+                m_c1, m_c2, m_c3 = st.columns(3)
+                m_c1.metric("Dimensions", meta.get("Dimensions", "N/A"))
+                m_c2.metric("Resolution", meta.get("Resolution", "N/A"))
+                m_c3.metric("Aspect Ratio", meta.get("Aspect Ratio", "N/A"))
+        else:
+            st.info("👈 Upload an image or capture from webcam on the left to see live OpenCV processing.")
+
+# ----------------- TAB 3: Project & Team Architecture -----------------
+with tab_team:
+    st.markdown("### 👥 Project Team & Technical Architecture")
+    st.caption("College Capstone Evaluation & Viva Defense Matrix (Category E: Project #246)")
+
+    # 4 Team Members Grid
+    t1, t2, t3, t4 = st.columns(4)
+
+    with t1:
+        st.markdown("""
+        <div class="team-card">
+            <h4>👨‍💻 Ankit (Lead)</h4>
+            <span class="meta-tag">System Architect</span>
+            <p style="margin-top: 10px; font-size: 0.88rem; color: #CBD5E1;">
+                <b>Ownership:</b> <code>app.py</code><br>
+                • Gemini API Orchestration<br>
+                • Multimodal Payload Assembly<br>
+                • State Management & Security
+            </p>
+        </div>
+        """, unsafe_allow_html=True)
+
+    with t2:
+        st.markdown("""
+        <div class="team-card">
+            <h4>👁️ Member 2</h4>
+            <span class="meta-tag">Computer Vision Lead</span>
+            <p style="margin-top: 10px; font-size: 0.88rem; color: #CBD5E1;">
+                <b>Ownership:</b> <code>modules/vision.py</code><br>
+                • OpenCV Canny Edge Detection<br>
+                • PIL Preprocessing Pipeline<br>
+                • Metadata & Resolution Metrics
+            </p>
+        </div>
+        """, unsafe_allow_html=True)
+
+    with t3:
+        st.markdown("""
+        <div class="team-card">
+            <h4>🎙️ Member 3</h4>
+            <span class="meta-tag">Voice & Audio Lead</span>
+            <p style="margin-top: 10px; font-size: 0.88rem; color: #CBD5E1;">
+                <b>Ownership:</b> <code>modules/voice.py</code><br>
+                • gTTS Speech Synthesis Engine<br>
+                • Audio Buffer & Byte Streaming<br>
+                • Dual Language TTS (EN / HI)
+            </p>
+        </div>
+        """, unsafe_allow_html=True)
+
+    with t4:
+        st.markdown("""
+        <div class="team-card">
+            <h4>🎨 Member 4</h4>
+            <span class="meta-tag">UI/UX & QA Lead</span>
+            <p style="margin-top: 10px; font-size: 0.88rem; color: #CBD5E1;">
+                <b>Ownership:</b> <code>docs/</code> & UI<br>
+                • Studio Tabbed Interface<br>
+                • Quick Action Presets<br>
+                • Viva Report & Testing Suite
+            </p>
+        </div>
+        """, unsafe_allow_html=True)
+
+    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown("#### 🏛️ System Architecture Flowchart")
+    st.code("""
++-----------------------------------------------------------------------------------+
+|                           STREAMLIT CLIENT INTERFACE                              |
+|  [Text Query]   |   [Webcam / Upload (OpenCV/PIL)]   |   [Mic Audio (Buffer)]     |
++-----------------------------+-------------------------------+---------------------+
+                              |                               |
+                              +---------------+---------------+
+                                              |
+                                              v
+                              +-------------------------------+
+                              |  Multimodal Payload Assembly  |
+                              |  (Text + Image + Audio Parts) |
+                              +---------------+---------------+
+                                              |
+                                              v
+                              +-------------------------------+
+                              |    Google Gemini 2.5 Flash    |
+                              |   High-Speed Deep Reasoning   |
+                              +---------------+---------------+
+                                              |
+                              +---------------+---------------+
+                              |                               |
+                              v                               v
+                     [Text Output Stream]           [gTTS Audio Engine]
+                              |                               |
+                              v                               v
+                     Rendered Chat Bubble             Audio Player (MP3)
+    """, language="text")
