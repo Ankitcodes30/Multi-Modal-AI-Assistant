@@ -136,12 +136,27 @@ with st.sidebar:
             f.write(f"GEMINI_API_KEY={api_key}\n")
         st.success("✅ API Key securely saved to .env!")
 
+    # Model Selection
+    st.markdown("#### 🧠 AI Model Engine")
+    selected_model = st.selectbox(
+        "AI Model Engine:",
+        [
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash",
+            "gemini-3.7-flash",
+            "gemini-3.1-flash-lite"
+        ],
+        index=0,
+        label_visibility="collapsed",
+        help="gemini-3.5-flash-lite gives ultra-fast real-time multimodal responses."
+    )
+
     # Connection Status
     if api_key:
         st.markdown(
-            '<div style="background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 8px; padding: 10px; margin-bottom: 12px; color: #10B981; font-weight: 600; font-size: 0.88rem;">'
-            '🟢 Connected to Gemini 3.8 Flash'
-            '</div>',
+            f'<div style="background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 8px; padding: 10px; margin-bottom: 12px; color: #10B981; font-weight: 600; font-size: 0.88rem;">'
+            f'🟢 Connected ({selected_model})'
+            f'</div>',
             unsafe_allow_html=True
         )
     else:
@@ -199,7 +214,7 @@ st.markdown("""
     <div class="hero-title">✨ Multimodal AI Assistant</div>
     <div class="hero-subtitle">Unified Tri-Modal Intelligence: Voice Audio • Computer Vision • Natural Language</div>
     <div>
-        <span class="badge-pill"><span class="badge-pulse"></span> Engine: Gemini 3.8 Flash</span>
+        <span class="badge-pill"><span class="badge-pulse"></span> Engine: Gemini Multimodal AI</span>
         <span class="badge-pill">👁️ Computer Vision: OpenCV & PIL</span>
         <span class="badge-pill">🎙️ Audio Engine: gTTS & Native Audio</span>
         <span class="badge-pill">🎓 Category E: Innovation Project #246</span>
@@ -336,21 +351,23 @@ with tab_chat:
                             top_p=top_p
                         )
 
-                        # Generate with latest model and fallback
-                        target_model = "gemini-3.8-flash"
+                        # Generate with selected model (with auto-fallback to flash-lite if busy)
                         try:
                             response = client.models.generate_content(
-                                model=target_model,
+                                model=selected_model,
                                 contents=contents,
                                 config=config
                             )
-                        except Exception:
-                            # Fallback if specific tier differs
-                            response = client.models.generate_content(
-                                model="gemini-2.0-flash",
-                                contents=contents,
-                                config=config
-                            )
+                        except Exception as first_err:
+                            # Automatic fallback to ultra-reliable gemini-3.5-flash-lite
+                            if selected_model != "gemini-3.5-flash-lite":
+                                response = client.models.generate_content(
+                                    model="gemini-3.5-flash-lite",
+                                    contents=contents,
+                                    config=config
+                                )
+                            else:
+                                raise first_err
 
                         ai_reply = response.text if response.text else "No response generated."
                         st.markdown(ai_reply)
