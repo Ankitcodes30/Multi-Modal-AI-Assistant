@@ -39,7 +39,7 @@ Har member ko viva mein apna hissa explain karna hai. Agar examiner puche *"Aapn
   - **Q1: Multimodal AI Assistant traditional chatbot se alag kaise hai?**
     - *Ans:* Traditional chatbots sirf text input aur text output support karte hain. Hamara Multimodal Assistant ek sath text, visual data (images/webcam), aur audio inputs ko ek unified tensor embedding space mein process kar sakta hai aur real-time voice + text output generate karta hai.
   - **Q2: Aapne backend mein kaunsa model aur architecture use kiya?**
-    - *Ans:* Humne Google ke `gemini-2.5-flash` model ka use kiya hai via `google-genai` SDK. Iski low latency aur multimodal token processing speed is project ke real-time requirements ke liye ideal hai.
+    - *Ans:* Humne Google ke `gemini-3.8-flash` model ka use kiya hai via `google-genai` SDK. Iski low latency aur multimodal token processing speed is project ke real-time requirements ke liye ideal hai.
   - **Q3: API security kaise handle ki?**
     - *Ans:* API keys ko hardcode nahi kiya gaya hai. Humne `python-dotenv` ka use karke `.env` file mein rakha hai aur `.gitignore` configure kiya hai taaki sensitive credentials public repo mein leak na hon.
 
