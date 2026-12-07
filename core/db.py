@@ -32,6 +32,16 @@ def _ensure_sqlite_migrations() -> None:
         if "user_id" not in pf_cols:
             conn.execute(text("ALTER TABLE project_files ADD COLUMN user_id INTEGER"))
 
+        us_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(user_settings)"))}
+        if "tts_voice" not in us_cols:
+            conn.execute(text("ALTER TABLE user_settings ADD COLUMN tts_voice VARCHAR(20) DEFAULT 'com'"))
+        if "tts_speed" not in us_cols:
+            conn.execute(text("ALTER TABLE user_settings ADD COLUMN tts_speed FLOAT DEFAULT 1.25"))
+        if "tokens_used" not in us_cols:
+            conn.execute(text("ALTER TABLE user_settings ADD COLUMN tokens_used INTEGER DEFAULT 0"))
+        if "token_limit" not in us_cols:
+            conn.execute(text("ALTER TABLE user_settings ADD COLUMN token_limit INTEGER DEFAULT 100000"))
+
         # FTS5 virtual table for per-user chat title + message content search
         conn.execute(text(
             """

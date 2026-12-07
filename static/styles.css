@@ -1365,6 +1365,89 @@ mark {
   padding: 2px 6px;
 }
 
+.toolbar-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.toolbar-chip-btn:hover,
+.toolbar-chip-btn.active {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.toolbar-chip-btn.active {
+  border-color: var(--accent);
+}
+
+.usage-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.usage-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.usage-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+}
+
+.side-toast {
+  position: fixed;
+  right: 16px;
+  bottom: 96px;
+  max-width: 280px;
+  background: var(--surface);
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  z-index: 60;
+}
+
+.project-members-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.member-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  background: var(--surface-2);
+  border-radius: 6px;
+}
+
+.member-add-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
 @media (max-width: 900px) {
   .acct-submenu {
     left: 0;

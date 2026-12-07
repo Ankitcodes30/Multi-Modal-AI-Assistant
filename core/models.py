@@ -53,8 +53,12 @@ class UserSettings(Base):
     default_focus = Column(String(40), default="Auto")
     tts_enabled = Column(Boolean, default=True)
     tts_lang = Column(String(10), default="en")
+    tts_voice = Column(String(20), default="com")
+    tts_speed = Column(Float, default=1.25)
     tts_autoplay = Column(Boolean, default=False)
     temperature = Column(Float, default=0.7)
+    tokens_used = Column(Integer, default=0)
+    token_limit = Column(Integer, default=100000)
 
     user = relationship("User", back_populates="settings")
 
@@ -71,6 +75,20 @@ class Project(Base):
     user = relationship("User", back_populates="projects")
     files = relationship("ProjectFile", back_populates="project", cascade="all, delete-orphan")
     chats = relationship("Chat", back_populates="project")
+    members = relationship("ProjectMember", back_populates="project", cascade="all, delete-orphan")
+
+
+class ProjectMember(Base):
+    __tablename__ = "project_members"
+
+    id = Column(Integer, primary_key=True, index=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    role = Column(String(20), default="read", nullable=False)  # 'read' | 'write'
+    created_at = Column(DateTime, default=_utcnow)
+
+    project = relationship("Project", back_populates="members")
+    user = relationship("User")
 
 
 class ProjectFile(Base):

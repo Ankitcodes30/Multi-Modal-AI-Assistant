@@ -42,8 +42,13 @@
       tts_enabled: true,
       tts_autoplay: false,
       tts_lang: "en",
+      tts_voice: "com",
+      tts_speed: 1.25,
       temperature: 0.7,
+      tokens_used: 0,
+      token_limit: 100000,
     },
+    tokenWarnDismissed: false,
   };
 
   const el = (id) => document.getElementById(id);
@@ -284,7 +289,28 @@
     el("setting-temp-val").textContent = String(state.settings.temperature);
     el("setting-tts").checked = state.settings.tts_enabled;
     el("setting-autoplay").checked = state.settings.tts_autoplay;
+    el("setting-tts-voice").value = state.settings.tts_voice || "com";
+    el("setting-tts-speed").value = String(state.settings.tts_speed || 1.25);
+    el("setting-tts-speed-val").textContent = `${state.settings.tts_speed || 1.25}x`;
     el("setting-theme").value = state.settings.theme;
+    updateUsageUI();
+  }
+
+  function updateUsageUI() {
+    const used = state.settings.tokens_used || 0;
+    const limit = state.settings.token_limit || 100000;
+    const pct = Math.min(100, Math.round((used / limit) * 100));
+    el("usage-text").textContent = `${used.toLocaleString()} / ${limit.toLocaleString()} (${pct}%)`;
+    el("usage-fill").style.width = `${pct}%`;
+
+    if (pct >= 90 && !state.tokenWarnDismissed) {
+      el("token-warn-text").textContent = t("token_warn_90", {
+        pct,
+        used: used.toLocaleString(),
+        limit: limit.toLocaleString(),
+      });
+      el("token-warn-toast").classList.remove("hidden");
+    }
   }
 
   function renderSuggestionCards() {
@@ -459,8 +485,11 @@
 
   // ---------------- Sidebar ----------------
   function renderSidebar() {
-    const pinned = state.chats.filter((c) => c.pinned);
-    const recents = state.chats.filter((c) => !c.pinned);
+    const scopedChats = state.activeProjectId
+      ? state.chats.filter((c) => c.project_id === state.activeProjectId)
+      : state.chats.filter((c) => !c.project_id);
+    const pinned = scopedChats.filter((c) => c.pinned);
+    const recents = scopedChats.filter((c) => !c.pinned);
 
     el("pinned-section").classList.toggle("hidden", pinned.length === 0);
     el("pinned-list").innerHTML = "";
@@ -630,7 +659,7 @@
       !imgItems.length &&
       !fileItems.length &&
       !audioItem &&
-      /^(please\s+)?(create|generate|draw|make|paint|render)\s+(me\s+)?(an?\s+)?(image|picture|photo|illustration|drawing|sketch|art)\b/i.test(prompt);
+      /\b(create|generate|draw|make|paint|render)\s+(me\s+)?(an?\s+)?(image|picture|photo|illustration|drawing|sketch|art)\b/i.test(prompt);
 
     if (state.imageGenMode || isImageGenPrompt) {
       await handleImageGeneration(prompt, chat);
@@ -769,6 +798,14 @@
             throw new Error(parsed.data.message || t("err_network"));
           } else if (parsed.event === "done") {
             sawDone = true;
+            if (typeof parsed.data.tokens_used === "number") {
+              state.settings.tokens_used = parsed.data.tokens_used;
+              state.settings.token_limit = parsed.data.token_limit || state.settings.token_limit;
+            } else if (typeof parsed.data.delta_tokens === "number") {
+              state.settings.tokens_used = (state.settings.tokens_used || 0) + parsed.data.delta_tokens;
+              localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+            }
+            updateUsageUI();
           }
         }
       }
@@ -814,6 +851,7 @@
     el("prompt-input").value = "";
     autoResizeTextarea();
     state.imageGenMode = false;
+    el("create-image-btn").classList.remove("active");
     renderAttachmentBar();
     scrollToBottom();
 
@@ -1349,11 +1387,13 @@
           text,
           lang: state.settings.reply_lang === "auto" ? "auto" : state.settings.reply_lang,
           reply_lang: state.settings.reply_lang,
+          tld: state.settings.tts_voice || "com",
         }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || "TTS failed.");
       const url = URL.createObjectURL(await res.blob());
       const audio = new Audio(url);
+      audio.playbackRate = state.settings.tts_speed || 1.25;
       state.audioPlayer = audio;
       audio.onended = () => URL.revokeObjectURL(url);
       await audio.play();
@@ -1433,10 +1473,61 @@
     state.activeProjectId = projectId;
     const proj = state.projects.find((p) => p.id === projectId);
     if (proj) {
-      el("project-banner-name").textContent = proj.name;
+      const roleNote = proj.my_role === "read" ? ` (${t("read_only_badge")})` : "";
+      el("project-banner-name").textContent = `${proj.name}${roleNote}`;
       el("project-banner").classList.remove("hidden");
+      const projChats = state.chats.filter((c) => c.project_id === projectId);
+      if (projChats.length) state.activeChatId = projChats[0].id;
     }
     renderSidebar();
+    renderActiveChat();
+  }
+
+  function renderProjectMembers(project) {
+    const list = el("project-members-list");
+    const isOwner = project.my_role === "owner";
+    el("project-member-add-row").classList.toggle("hidden", !isOwner);
+    const members = project.members || [];
+    if (!members.length) {
+      list.innerHTML = `<div class="muted-label">-</div>`;
+      return;
+    }
+    list.innerHTML = "";
+    members.forEach((m) => {
+      const row = document.createElement("div");
+      row.className = "member-row";
+      const info = document.createElement("span");
+      info.textContent = `${m.email} (${m.role})`;
+      row.appendChild(info);
+      if (isOwner) {
+        const actions = document.createElement("div");
+        const roleSel = document.createElement("select");
+        roleSel.className = "select-inline";
+        roleSel.innerHTML = `<option value="read">${escapeHtml(t("role_read"))}</option><option value="write">${escapeHtml(t("role_write"))}</option>`;
+        roleSel.value = m.role;
+        roleSel.addEventListener("change", async () => {
+          await apiFetch(`/api/projects/${project.id}/members/${m.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ role: roleSel.value }),
+          });
+          m.role = roleSel.value;
+          info.textContent = `${m.email} (${m.role})`;
+        });
+        const rem = document.createElement("button");
+        rem.type = "button";
+        rem.className = "text-btn";
+        rem.textContent = "×";
+        rem.addEventListener("click", async () => {
+          await apiFetch(`/api/projects/${project.id}/members/${m.id}`, { method: "DELETE" });
+          project.members = project.members.filter((x) => x.id !== m.id);
+          renderProjectMembers(project);
+        });
+        actions.append(roleSel, rem);
+        row.appendChild(actions);
+      }
+      list.appendChild(row);
+    });
   }
 
   function openProjectModal(project = null) {
@@ -1445,11 +1536,15 @@
     el("project-modal-title").textContent = project ? project.name : t("new_project");
     el("project-name-input").value = project ? project.name : "";
     el("project-inst-input").value = project ? project.instructions || "" : "";
-    el("project-delete-btn").classList.toggle("hidden", !project);
+    const isOwner = !project || project.my_role === "owner";
+    el("project-delete-btn").classList.toggle("hidden", !project || !isOwner);
+    el("project-save-btn").classList.toggle("hidden", Boolean(project && project.my_role === "read"));
     el("project-files-section").classList.toggle("hidden", !project);
+    el("project-members-section").classList.toggle("hidden", !project);
     if (project) {
       el("project-files-list").innerHTML =
         (project.files || []).map((f) => `<div>${escapeHtml(f.filename)}</div>`).join("") || "-";
+      renderProjectMembers(project);
     }
     el("project-modal").classList.remove("hidden");
   }
@@ -1634,11 +1729,34 @@
       el("plus-menu").classList.add("hidden");
       openWebcam();
     });
-    el("menu-create-image").addEventListener("click", () => {
-      el("plus-menu").classList.add("hidden");
-      state.imageGenMode = true;
+    el("create-image-btn").addEventListener("click", () => {
+      state.imageGenMode = !state.imageGenMode;
+      el("create-image-btn").classList.toggle("active", state.imageGenMode);
       renderAttachmentBar();
       el("prompt-input").focus();
+    });
+    el("token-warn-close").addEventListener("click", () => {
+      state.tokenWarnDismissed = true;
+      el("token-warn-toast").classList.add("hidden");
+    });
+    el("project-add-member-btn").addEventListener("click", async () => {
+      const email = el("member-email-input").value.trim();
+      const role = el("member-role-select").value;
+      if (!email || !state.editingProjectId) return;
+      const res = await apiFetch(`/api/projects/${state.editingProjectId}/members`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, role }),
+      });
+      const data = await res.json();
+      if (!res.ok) return showError(data.message || t("err_network"));
+      const p = state.projects.find((x) => x.id === state.editingProjectId);
+      if (p) {
+        p.members = (p.members || []).filter((x) => x.id !== data.id);
+        p.members.push(data);
+        renderProjectMembers(p);
+      }
+      el("member-email-input").value = "";
     });
     el("file-input").addEventListener("change", (e) => {
       if (e.target.files?.length) addFiles(e.target.files);
@@ -1700,6 +1818,11 @@
     });
     el("setting-tts").addEventListener("change", (e) => persistSettings({ tts_enabled: e.target.checked }));
     el("setting-autoplay").addEventListener("change", (e) => persistSettings({ tts_autoplay: e.target.checked }));
+    el("setting-tts-voice").addEventListener("change", (e) => persistSettings({ tts_voice: e.target.value }));
+    el("setting-tts-speed").addEventListener("input", (e) => {
+      el("setting-tts-speed-val").textContent = `${e.target.value}x`;
+      persistSettings({ tts_speed: parseFloat(e.target.value) });
+    });
     el("setting-theme").addEventListener("change", (e) => applyTheme(e.target.value));
     el("export-md-btn").addEventListener("click", () => exportChat("md"));
     el("export-json-btn").addEventListener("click", () => exportChat("json"));

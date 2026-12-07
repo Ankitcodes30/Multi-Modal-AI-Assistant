@@ -50,7 +50,7 @@ from core.auth import (
 from core.db import delete_fts_chat, get_db, init_db, sync_fts_chat_title, sync_fts_message
 from core.files import extract_text_from_file
 from core.history import build_history
-from core.models import Chat, Message, Project, ProjectFile, Share, UploadedFile, User, UserSettings
+from core.models import Chat, Message, Project, ProjectFile, ProjectMember, Share, UploadedFile, User, UserSettings
 from core.personas import FOCUS_OPTIONS, SUGGESTION_CARDS, get_system_instruction
 from core.providers import PROVIDERS, get_provider
 from core.providers.base import friendly_error_message
@@ -82,6 +82,16 @@ class TTSRequest(BaseModel):
     text: str
     lang: str = "auto"
     reply_lang: str = "auto"
+    tld: str = "com"
+
+
+class ProjectMemberRequest(BaseModel):
+    email: str
+    role: str = "read"
+
+
+class ProjectMemberUpdateRequest(BaseModel):
+    role: str
 
 
 class ImageGenRequest(BaseModel):
@@ -117,6 +127,8 @@ class SettingsUpdateRequest(BaseModel):
     default_focus: Optional[str] = None
     tts_enabled: Optional[bool] = None
     tts_lang: Optional[str] = None
+    tts_voice: Optional[str] = None
+    tts_speed: Optional[float] = None
     tts_autoplay: Optional[bool] = None
     temperature: Optional[float] = None
 
@@ -187,9 +199,43 @@ def _serialize_settings(s: UserSettings) -> dict:
         "default_focus": s.default_focus,
         "tts_enabled": s.tts_enabled,
         "tts_lang": s.tts_lang,
+        "tts_voice": getattr(s, "tts_voice", "com") or "com",
+        "tts_speed": getattr(s, "tts_speed", 1.25) or 1.25,
         "tts_autoplay": s.tts_autoplay,
         "temperature": s.temperature,
+        "tokens_used": getattr(s, "tokens_used", 0) or 0,
+        "token_limit": getattr(s, "token_limit", 100000) or 100000,
     }
+
+
+def _get_project_access(db: Session, project_id: int, user: User) -> tuple[Project, str]:
+    """Return (Project, role) where role is 'owner' | 'write' | 'read', or raise 404."""
+    proj = db.query(Project).filter(Project.id == project_id).first()
+    if not proj:
+        raise HTTPException(status_code=404, detail="Not found.")
+    if proj.user_id == user.id:
+        return proj, "owner"
+    member = (
+        db.query(ProjectMember)
+        .filter(ProjectMember.project_id == project_id, ProjectMember.user_id == user.id)
+        .first()
+    )
+    if not member:
+        raise HTTPException(status_code=404, detail="Not found.")
+    return proj, member.role
+
+
+def _get_chat_access(db: Session, chat_id: str, user: User) -> tuple[Chat, str]:
+    """Return (Chat, role) for owned chat or shared project chat, else 404."""
+    chat = db.query(Chat).filter(Chat.id == chat_id).first()
+    if not chat:
+        raise HTTPException(status_code=404, detail="Not found.")
+    if chat.user_id == user.id:
+        return chat, "owner"
+    if chat.project_id is not None:
+        _proj, role = _get_project_access(db, chat.project_id, user)
+        return chat, role
+    raise HTTPException(status_code=404, detail="Not found.")
 
 
 @app.get("/api/config")
@@ -593,7 +639,9 @@ async def chat_endpoint(
     project_instructions = ""
     project_context = ""
     if project_id is not None and user:
-        proj = get_owned_or_404(db, Project, project_id, user)
+        proj, proj_role = _get_project_access(db, project_id, user)
+        if proj_role == "read":
+            return JSONResponse(status_code=403, content={"message": "You have read-only access to this project."})
         project_instructions = proj.instructions or ""
         if proj.files:
             project_context = "\n\n".join(f"[{pf.filename}]\n{pf.extracted_text}" for pf in proj.files)
@@ -613,6 +661,7 @@ async def chat_endpoint(
 
     def event_generator():
         saw_done = False
+        reply_chars = 0
         try:
             for item in prov.stream(
                 messages=history_payload["messages"],
@@ -624,13 +673,23 @@ async def chat_endpoint(
             ):
                 ev = item.get("event")
                 if ev == "token":
-                    yield _sse("token", {"text": item.get("text", "")})
+                    chunk_text = item.get("text", "")
+                    reply_chars += len(chunk_text)
+                    yield _sse("token", {"text": chunk_text})
                 elif ev == "error":
                     yield _sse("error", {"message": item.get("message", "Generation failed.")})
                     return
                 elif ev == "done":
                     saw_done = True
-                    yield _sse("done", {})
+                    delta_tokens = max(1, (len(user_prompt) + reply_chars) // 4)
+                    done_payload = {"delta_tokens": delta_tokens}
+                    if user:
+                        st_row = _get_or_create_settings(db, user)
+                        st_row.tokens_used = (st_row.tokens_used or 0) + delta_tokens
+                        db.commit()
+                        done_payload["tokens_used"] = st_row.tokens_used
+                        done_payload["token_limit"] = st_row.token_limit or 100000
+                    yield _sse("done", done_payload)
                     return
             if not saw_done:
                 yield _sse("error", {"message": "Stream ended unexpectedly."})
@@ -674,7 +733,7 @@ async def preview_endpoint(
 async def tts_endpoint(payload: TTSRequest):
     try:
         effective_lang = detect_tts_lang(payload.text, payload.reply_lang if payload.lang == "auto" else payload.lang)
-        audio_bytes = text_to_speech_bytes(payload.text, lang=effective_lang)
+        audio_bytes = text_to_speech_bytes(payload.text, lang=effective_lang, tld=payload.tld)
         return Response(content=audio_bytes, media_type="audio/mpeg")
     except ValueError:
         return JSONResponse(status_code=400, content={"message": "No speakable text found."})
@@ -777,13 +836,38 @@ async def search_chats(q: str = "", user: User = Depends(require_user), db: Sess
 
 # ---------------- Chats Persistence Routes ----------------
 @app.get("/api/chats")
-async def list_chats(user: User = Depends(require_user), db: Session = Depends(get_db)):
-    chats = (
-        db.query(Chat)
-        .filter(Chat.user_id == user.id)
-        .order_by(Chat.pinned.desc(), Chat.updated_at.desc())
-        .all()
-    )
+async def list_chats(
+    project_id: Optional[int] = None,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    if project_id is not None:
+        _proj, _role = _get_project_access(db, project_id, user)
+        chats = (
+            db.query(Chat)
+            .filter(Chat.project_id == project_id)
+            .order_by(Chat.pinned.desc(), Chat.updated_at.desc())
+            .all()
+        )
+    else:
+        member_project_ids = [
+            m.project_id
+            for m in db.query(ProjectMember).filter(ProjectMember.user_id == user.id).all()
+        ]
+        if member_project_ids:
+            chats = (
+                db.query(Chat)
+                .filter((Chat.user_id == user.id) | (Chat.project_id.in_(member_project_ids)))
+                .order_by(Chat.pinned.desc(), Chat.updated_at.desc())
+                .all()
+            )
+        else:
+            chats = (
+                db.query(Chat)
+                .filter(Chat.user_id == user.id)
+                .order_by(Chat.pinned.desc(), Chat.updated_at.desc())
+                .all()
+            )
     return [
         {
             "id": c.id,
@@ -803,13 +887,14 @@ async def list_chats(user: User = Depends(require_user), db: Session = Depends(g
 
 @app.get("/api/chats/{chat_id}")
 async def get_chat(chat_id: str, user: User = Depends(require_user), db: Session = Depends(get_db)):
-    c = get_owned_or_404(db, Chat, chat_id, user)
+    c, role = _get_chat_access(db, chat_id, user)
     return {
         "id": c.id,
         "title": c.title,
         "pinned": c.pinned,
         "focus": c.focus,
         "project_id": c.project_id,
+        "access_role": role,
         "messages": [{"id": m.id, "role": m.role, "content": m.content, "has_image": m.has_image} for m in c.messages],
     }
 
@@ -817,7 +902,9 @@ async def get_chat(chat_id: str, user: User = Depends(require_user), db: Session
 @app.post("/api/chats", dependencies=[Depends(verify_csrf)])
 async def create_chat(payload: ChatCreateRequest, user: User = Depends(require_user), db: Session = Depends(get_db)):
     if payload.project_id is not None:
-        get_owned_or_404(db, Project, payload.project_id, user)
+        _proj, role = _get_project_access(db, payload.project_id, user)
+        if role == "read":
+            return JSONResponse(status_code=403, content={"message": "Read-only access to this project."})
     chat_id = payload.id or f"chat_{secrets.token_hex(6)}"
     chat = Chat(
         id=chat_id,
@@ -847,7 +934,9 @@ async def update_chat(
     user: User = Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    chat = get_owned_or_404(db, Chat, chat_id, user)
+    chat, role = _get_chat_access(db, chat_id, user)
+    if role == "read":
+        return JSONResponse(status_code=403, content={"message": "Read-only access to this project."})
     if payload.title is not None:
         chat.title = payload.title[:200]
         sync_fts_chat_title(db, chat.id, chat.title)
@@ -856,7 +945,9 @@ async def update_chat(
     if payload.focus is not None:
         chat.focus = payload.focus
     if payload.project_id is not None:
-        get_owned_or_404(db, Project, payload.project_id, user)
+        _p, prole = _get_project_access(db, payload.project_id, user)
+        if prole == "read":
+            return JSONResponse(status_code=403, content={"message": "Read-only access to this project."})
         chat.project_id = payload.project_id
     db.commit()
     return {"ok": True}
@@ -878,7 +969,9 @@ async def save_message(
     user: User = Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    chat = get_owned_or_404(db, Chat, chat_id, user)
+    chat, role = _get_chat_access(db, chat_id, user)
+    if role == "read":
+        return JSONResponse(status_code=403, content={"message": "Read-only access to this project."})
     msg = Message(chat_id=chat.id, role=payload.role, content=payload.content, has_image=payload.has_image)
     db.add(msg)
     db.flush()
@@ -888,29 +981,43 @@ async def save_message(
 
 
 # ---------------- Projects Routes ----------------
-@app.get("/api/projects")
-async def list_projects(user: User = Depends(require_user), db: Session = Depends(get_db)):
-    projects = db.query(Project).filter(Project.user_id == user.id).order_by(Project.created_at.desc()).all()
-    return [
-        {
-            "id": p.id,
-            "name": p.name,
-            "instructions": p.instructions,
-            "files": [{"id": f.id, "filename": f.filename} for f in p.files],
-        }
-        for p in projects
-    ]
-
-
-@app.get("/api/projects/{project_id}")
-async def get_project(project_id: int, user: User = Depends(require_user), db: Session = Depends(get_db)):
-    p = get_owned_or_404(db, Project, project_id, user)
+def _serialize_project(p: Project, role: str) -> dict:
     return {
         "id": p.id,
         "name": p.name,
         "instructions": p.instructions,
+        "my_role": role,
         "files": [{"id": f.id, "filename": f.filename} for f in p.files],
+        "members": [
+            {
+                "id": m.id,
+                "user_id": m.user_id,
+                "email": m.user.email if m.user else "",
+                "name": m.user.name if m.user else "",
+                "role": m.role,
+            }
+            for m in p.members
+        ],
     }
+
+
+@app.get("/api/projects")
+async def list_projects(user: User = Depends(require_user), db: Session = Depends(get_db)):
+    owned = db.query(Project).filter(Project.user_id == user.id).order_by(Project.created_at.desc()).all()
+    memberships = db.query(ProjectMember).filter(ProjectMember.user_id == user.id).all()
+    out = [_serialize_project(p, "owner") for p in owned]
+    seen_ids = {p.id for p in owned}
+    for m in memberships:
+        if m.project and m.project.id not in seen_ids:
+            out.append(_serialize_project(m.project, m.role))
+            seen_ids.add(m.project.id)
+    return out
+
+
+@app.get("/api/projects/{project_id}")
+async def get_project(project_id: int, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    p, role = _get_project_access(db, project_id, user)
+    return _serialize_project(p, role)
 
 
 @app.post("/api/projects", dependencies=[Depends(verify_csrf)])
@@ -922,7 +1029,7 @@ async def create_project(payload: ProjectCreateRequest, user: User = Depends(req
     db.add(proj)
     db.commit()
     db.refresh(proj)
-    return {"id": proj.id, "name": proj.name, "instructions": proj.instructions, "files": []}
+    return _serialize_project(proj, "owner")
 
 
 @app.patch("/api/projects/{project_id}", dependencies=[Depends(verify_csrf)])
@@ -932,7 +1039,9 @@ async def update_project(
     user: User = Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    proj = get_owned_or_404(db, Project, project_id, user)
+    proj, role = _get_project_access(db, project_id, user)
+    if role == "read":
+        return JSONResponse(status_code=403, content={"message": "Read-only access to this project."})
     if payload.name is not None:
         proj.name = payload.name.strip()[:120]
     if payload.instructions is not None:
@@ -956,7 +1065,9 @@ async def upload_project_file(
     user: User = Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    proj = get_owned_or_404(db, Project, project_id, user)
+    proj, role = _get_project_access(db, project_id, user)
+    if role == "read":
+        return JSONResponse(status_code=403, content={"message": "Read-only access to this project."})
     raw = await file.read()
     safe_name = _sanitize_filename(file.filename or "file.txt")
     try:
@@ -968,6 +1079,72 @@ async def upload_project_file(
     db.commit()
     db.refresh(pf)
     return {"id": pf.id, "filename": pf.filename}
+
+
+@app.post("/api/projects/{project_id}/members", dependencies=[Depends(verify_csrf)])
+async def add_project_member(
+    project_id: int,
+    payload: ProjectMemberRequest,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    proj = get_owned_or_404(db, Project, project_id, user)
+    role = payload.role if payload.role in ("read", "write") else "read"
+    target_email = payload.email.strip().lower()
+    target_user = db.query(User).filter(User.email == target_email).first()
+    if not target_user:
+        return JSONResponse(status_code=404, content={"message": "No user found with that email."})
+    if target_user.id == user.id:
+        return JSONResponse(status_code=400, content={"message": "You are already the project owner."})
+
+    existing = (
+        db.query(ProjectMember)
+        .filter(ProjectMember.project_id == proj.id, ProjectMember.user_id == target_user.id)
+        .first()
+    )
+    if existing:
+        existing.role = role
+        db.commit()
+        return {"id": existing.id, "user_id": target_user.id, "email": target_user.email, "name": target_user.name, "role": existing.role}
+
+    member = ProjectMember(project_id=proj.id, user_id=target_user.id, role=role)
+    db.add(member)
+    db.commit()
+    db.refresh(member)
+    return {"id": member.id, "user_id": target_user.id, "email": target_user.email, "name": target_user.name, "role": member.role}
+
+
+@app.patch("/api/projects/{project_id}/members/{member_id}", dependencies=[Depends(verify_csrf)])
+async def update_project_member(
+    project_id: int,
+    member_id: int,
+    payload: ProjectMemberUpdateRequest,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    proj = get_owned_or_404(db, Project, project_id, user)
+    member = db.query(ProjectMember).filter(ProjectMember.id == member_id, ProjectMember.project_id == proj.id).first()
+    if not member:
+        raise HTTPException(status_code=404, detail="Not found.")
+    member.role = payload.role if payload.role in ("read", "write") else "read"
+    db.commit()
+    return {"ok": True, "role": member.role}
+
+
+@app.delete("/api/projects/{project_id}/members/{member_id}", dependencies=[Depends(verify_csrf)])
+async def remove_project_member(
+    project_id: int,
+    member_id: int,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    proj = get_owned_or_404(db, Project, project_id, user)
+    member = db.query(ProjectMember).filter(ProjectMember.id == member_id, ProjectMember.project_id == proj.id).first()
+    if not member:
+        raise HTTPException(status_code=404, detail="Not found.")
+    db.delete(member)
+    db.commit()
+    return {"ok": True}
 
 
 # ---------------- Share Routes ----------------

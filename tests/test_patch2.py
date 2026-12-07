@@ -205,3 +205,50 @@ def test_image_generation_endpoint(monkeypatch):
     res = c.post("/api/image/generate", json={"prompt": "a red circle"}, headers=CSRF_HEADERS)
     assert res.status_code == 200
     assert res.json()["image_data_url"].startswith("data:image/png;base64,")
+
+
+def test_project_collaboration_read_write_roles():
+    c_owner = _signup_client("powner@example.com")
+    c_reader = _signup_client("preader@example.com")
+    c_writer = _signup_client("pwriter@example.com")
+    c_outsider = _signup_client("poutsider@example.com")
+
+    proj = c_owner.post("/api/projects", json={"name": "Team Project"}, headers=CSRF_HEADERS).json()
+    pid = proj["id"]
+
+    # Add reader & writer
+    r_add = c_owner.post(
+        f"/api/projects/{pid}/members",
+        json={"email": "preader@example.com", "role": "read"},
+        headers=CSRF_HEADERS,
+    )
+    w_add = c_owner.post(
+        f"/api/projects/{pid}/members",
+        json={"email": "pwriter@example.com", "role": "write"},
+        headers=CSRF_HEADERS,
+    )
+    assert r_add.status_code == 200 and w_add.status_code == 200
+
+    # Outsider gets 404
+    assert c_outsider.get(f"/api/projects/{pid}").status_code == 404
+
+    # Reader can view project, cannot create chat (403)
+    assert c_reader.get(f"/api/projects/{pid}").status_code == 200
+    assert c_reader.post("/api/chats", json={"title": "R Chat", "project_id": pid}, headers=CSRF_HEADERS).status_code == 403
+
+    # Writer can create chat & save message in project
+    w_chat = c_writer.post("/api/chats", json={"title": "W Chat", "project_id": pid}, headers=CSRF_HEADERS)
+    assert w_chat.status_code == 200
+    cid = w_chat.json()["id"]
+    assert c_writer.post(
+        f"/api/chats/{cid}/messages",
+        json={"role": "user", "content": "Team update"},
+        headers=CSRF_HEADERS,
+    ).status_code == 200
+
+    # Reader can see writer's chat in project
+    assert c_reader.get(f"/api/chats/{cid}").status_code == 200
+
+    # Cleanup
+    for cl, em in ((c_owner, "powner@example.com"), (c_reader, "preader@example.com"), (c_writer, "pwriter@example.com"), (c_outsider, "poutsider@example.com")):
+        cl.request("DELETE", "/api/account", json={"email": em}, headers=CSRF_HEADERS)

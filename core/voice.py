@@ -31,8 +31,11 @@ def strip_markdown(text: str) -> str:
     return cleaned.strip()
 
 
-def text_to_speech_bytes(text: str, lang: str = "en") -> bytes:
-    """Convert text to spoken MP3 bytes using gTTS."""
+ALLOWED_TLDS = {"com", "co.uk", "co.in", "com.au"}
+
+
+def text_to_speech_bytes(text: str, lang: str = "en", tld: str = "com") -> bytes:
+    """Convert text to spoken MP3 bytes using gTTS with selectable accent TLD."""
     clean_text = strip_markdown(text)
     if not clean_text:
         raise ValueError("No speakable text provided.")
@@ -40,7 +43,8 @@ def text_to_speech_bytes(text: str, lang: str = "en") -> bytes:
         clean_text = clean_text[:1500] + "..."
 
     tts_lang = lang if lang in ("en", "hi") else "en"
+    tts_tld = tld if (tts_lang == "en" and tld in ALLOWED_TLDS) else "com"
     buf = io.BytesIO()
-    tts = gTTS(text=clean_text, lang=tts_lang, slow=False)
+    tts = gTTS(text=clean_text, lang=tts_lang, tld=tts_tld, slow=False)
     tts.write_to_fp(buf)
     return buf.getvalue()
