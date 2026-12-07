@@ -157,7 +157,9 @@ textarea:focus-visible {
   flex-direction: column;
   padding: 12px;
   gap: 12px;
-  overflow: hidden;
+  overflow: visible;
+  position: relative;
+  z-index: 40;
 }
 
 .sidebar.collapsed {
@@ -1149,14 +1151,14 @@ input[type="range"] {
 
 .acct-submenu {
   position: absolute;
-  left: 100%;
+  left: calc(100% + 4px);
   bottom: 0;
   min-width: 196px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 4px;
-  z-index: 70;
+  z-index: 90;
 }
 
 /* Search Modal & Highlight */
