@@ -3,11 +3,14 @@
 import base64
 import html
 import json
+import os
 import secrets
 import shutil
 from pathlib import Path
 from typing import Optional
+from urllib.parse import quote
 import uuid
+import httpx
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -763,15 +766,45 @@ async def generate_image_endpoint(payload: ImageGenRequest):
     prompt = payload.prompt.strip()
     if not prompt:
         return JSONResponse(status_code=400, content={"message": "Enter a prompt to generate an image."})
+
+    # 1. Try Gemini image generation if key is available
     gemini_prov = get_provider("gemini")
-    if not gemini_prov.is_available():
-        return JSONResponse(status_code=400, content={"message": "Gemini API key is required for image generation."})
+    if gemini_prov.is_available():
+        try:
+            img_bytes, mime, caption = gemini_prov.generate_image(prompt)
+            b64 = base64.b64encode(img_bytes).decode("ascii")
+            return {"image_data_url": f"data:{mime};base64,{b64}", "caption": caption}
+        except Exception:
+            pass
+
+    # 2. Try Hugging Face Inference if HF_TOKEN is available
+    hf_token = os.getenv("HF_TOKEN", "").strip()
+    if hf_token:
+        try:
+            import io
+            from huggingface_hub import InferenceClient
+
+            hf_client = InferenceClient(token=hf_token)
+            pil_img = hf_client.text_to_image(prompt, model="black-forest-labs/FLUX.1-schnell")
+            buf = io.BytesIO()
+            pil_img.save(buf, format="PNG")
+            b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+            return {"image_data_url": f"data:image/png;base64,{b64}", "caption": ""}
+        except Exception:
+            pass
+
+    # 3. Free fallback via Pollinations
     try:
-        img_bytes, mime, caption = gemini_prov.generate_image(prompt)
-        b64 = base64.b64encode(img_bytes).decode("ascii")
-        return {"image_data_url": f"data:{mime};base64,{b64}", "caption": caption}
-    except Exception as exc:
-        return JSONResponse(status_code=429 if "429" in str(exc) else 500, content={"message": friendly_error_message(exc, "Gemini")})
+        url = f"https://image.pollinations.ai/prompt/{quote(prompt)}?width=768&height=512&nologo=true"
+        r = httpx.get(url, follow_redirects=True, timeout=45.0)
+        ctype = r.headers.get("content-type", "")
+        if r.status_code == 200 and ctype.startswith("image/") and r.content:
+            b64 = base64.b64encode(r.content).decode("ascii")
+            return {"image_data_url": f"data:{ctype.split(';')[0]};base64,{b64}", "caption": ""}
+    except Exception:
+        pass
+
+    return JSONResponse(status_code=503, content={"message": "Image generation is temporarily unavailable. Please try again."})
 
 
 # ---------------- FTS5 Search ----------------
