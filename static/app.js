@@ -132,20 +132,22 @@
     } else {
       container.textContent = src;
     }
-    container.querySelectorAll("pre").forEach((pre) => {
-      const code = pre.querySelector("code");
-      if (code && window.hljs) window.hljs.highlightElement(code);
-      if (!pre.querySelector(".code-copy-btn")) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "code-copy-btn";
-        btn.setAttribute("aria-label", t("copy"));
-        btn.title = t("copy");
-        btn.innerHTML = ICONS.copy;
-        btn.addEventListener("click", () => copyWithFeedback(code ? code.textContent : pre.textContent, btn));
-        pre.appendChild(btn);
-      }
-    });
+    if (!isStreaming) {
+      container.querySelectorAll("pre").forEach((pre) => {
+        const code = pre.querySelector("code");
+        if (code && window.hljs) window.hljs.highlightElement(code);
+        if (!pre.querySelector(".code-copy-btn")) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "code-copy-btn";
+          btn.setAttribute("aria-label", t("copy"));
+          btn.title = t("copy");
+          btn.innerHTML = ICONS.copy;
+          btn.addEventListener("click", () => copyWithFeedback(code ? code.textContent : pre.textContent, btn));
+          pre.appendChild(btn);
+        }
+      });
+    }
   }
 
   async function copyWithFeedback(text, btn) {
@@ -162,7 +164,6 @@
   // ---------------- Init ----------------
   async function init() {
     loadGuestSettings();
-    await loadTranslations();
     applyTheme(state.settings.theme, false);
     if (window.marked) window.marked.setOptions({ breaks: true, gfm: true });
     if (window.innerWidth <= 900) el("sidebar").classList.add("collapsed");
@@ -174,7 +175,10 @@
     }
 
     try {
-      const cfgRes = await apiFetch("/api/config");
+      const [, cfgRes] = await Promise.all([
+        loadTranslations(),
+        apiFetch("/api/config"),
+      ]);
       if (!cfgRes.ok) throw new Error("config failed");
       state.config = await cfgRes.json();
       applyAppIdentity();
@@ -710,6 +714,16 @@
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
+      let renderScheduled = false;
+      const scheduleStreamRender = () => {
+        if (renderScheduled) return;
+        renderScheduled = true;
+        requestAnimationFrame(() => {
+          renderScheduled = false;
+          renderMarkdown(assistantRow._prose, assistantMsg.content, true);
+          scrollToBottom();
+        });
+      };
 
       while (true) {
         const { value, done } = await reader.read();
@@ -723,8 +737,7 @@
           if (!parsed) continue;
           if (parsed.event === "token") {
             assistantMsg.content += parsed.data.text || "";
-            renderMarkdown(assistantRow._prose, assistantMsg.content, true);
-            scrollToBottom();
+            scheduleStreamRender();
           } else if (parsed.event === "error") {
             throw new Error(parsed.data.message || t("err_network"));
           } else if (parsed.event === "done") {

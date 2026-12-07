@@ -44,7 +44,10 @@ def _ensure_sqlite_migrations() -> None:
             )
             """
         ))
-        rebuild_fts_index(conn)
+        fts_count = conn.execute(text("SELECT COUNT(*) FROM search_fts")).scalar() or 0
+        chat_count = conn.execute(text("SELECT COUNT(*) FROM chats")).scalar() or 0
+        if fts_count == 0 and chat_count > 0:
+            rebuild_fts_index(conn)
 
 
 def rebuild_fts_index(conn) -> None:
