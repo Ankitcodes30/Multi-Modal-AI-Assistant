@@ -195,7 +195,7 @@
   function applyAppIdentity() {
     const name = state.config.app_name;
     document.title = name;
-    el("header-brand").textContent = name;
+    el("header-brand").alt = name;
     el("empty-brand").textContent = name;
   }
 
