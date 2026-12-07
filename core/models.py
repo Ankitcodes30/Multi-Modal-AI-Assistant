@@ -1,7 +1,7 @@
-"""SQLAlchemy ORM models for Percepta."""
+"""SQLAlchemy ORM models for Percepta with strict per-user ownership."""
 
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
 from core.db import Base
 
@@ -16,11 +16,47 @@ class User(Base):
     id = Column(Integer, primary_key=True, index=True)
     email = Column(String(255), unique=True, nullable=False, index=True)
     name = Column(String(120), nullable=False)
-    password_hash = Column(String(255), nullable=False)
+    password_hash = Column(String(255), nullable=True)
+    google_sub = Column(String(255), unique=True, nullable=True, index=True)
+    picture = Column(String(512), default="")
     created_at = Column(DateTime, default=_utcnow)
 
+    sessions = relationship("UserSession", back_populates="user", cascade="all, delete-orphan")
     chats = relationship("Chat", back_populates="user", cascade="all, delete-orphan")
     projects = relationship("Project", back_populates="user", cascade="all, delete-orphan")
+    uploaded_files = relationship("UploadedFile", back_populates="user", cascade="all, delete-orphan")
+    settings = relationship("UserSettings", back_populates="user", uselist=False, cascade="all, delete-orphan")
+
+
+class UserSession(Base):
+    __tablename__ = "sessions"
+
+    id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    revoked = Column(Boolean, default=False, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, default=_utcnow)
+
+    user = relationship("User", back_populates="sessions")
+
+
+class UserSettings(Base):
+    __tablename__ = "user_settings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False, index=True)
+    theme = Column(String(20), default="dark")
+    ui_lang = Column(String(10), default="en")
+    reply_lang = Column(String(10), default="auto")
+    default_provider = Column(String(30), default="gemini")
+    default_model = Column(String(80), default="gemini-3.5-flash-lite")
+    default_focus = Column(String(40), default="Auto")
+    tts_enabled = Column(Boolean, default=True)
+    tts_lang = Column(String(10), default="en")
+    tts_autoplay = Column(Boolean, default=False)
+    temperature = Column(Float, default=0.7)
+
+    user = relationship("User", back_populates="settings")
 
 
 class Project(Base):
@@ -41,6 +77,7 @@ class ProjectFile(Base):
     __tablename__ = "project_files"
 
     id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
     filename = Column(String(255), nullable=False)
     extracted_text = Column(Text, nullable=False)
@@ -79,12 +116,26 @@ class Message(Base):
     chat = relationship("Chat", back_populates="messages")
 
 
+class UploadedFile(Base):
+    __tablename__ = "uploaded_files"
+
+    id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    filename = Column(String(255), nullable=False)
+    content_type = Column(String(120), default="application/octet-stream")
+    storage_relpath = Column(String(512), nullable=False)
+    size_bytes = Column(Integer, nullable=False)
+    created_at = Column(DateTime, default=_utcnow)
+
+    user = relationship("User", back_populates="uploaded_files")
+
+
 class Share(Base):
     __tablename__ = "shares"
 
-    id = Column(String(16), primary_key=True, index=True)
+    id = Column(String(24), primary_key=True, index=True)
     chat_id = Column(String(64), nullable=True)
-    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
     title = Column(String(200), default="Shared chat")
     messages_json = Column(Text, nullable=False)
     revoked = Column(Boolean, default=False)

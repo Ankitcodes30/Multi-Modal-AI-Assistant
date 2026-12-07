@@ -20,6 +20,7 @@ temp_audio/
 *.mp3
 *.wav
 
-# SQLite database
+# SQLite database & user uploads
 percepta.db
 *.db
+data/

@@ -9,20 +9,23 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- 48px Header (No dropdowns) -->
+    <!-- 48px Header -->
     <header class="topbar">
       <div class="topbar-left">
-        <button id="sidebar-toggle" class="icon-btn" title="Toggle sidebar (Ctrl+B)" aria-label="Toggle sidebar">
+        <button id="sidebar-toggle" class="icon-btn" type="button" data-i18n-aria="sc_sidebar" data-i18n-title="sc_sidebar">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
         </button>
         <span id="header-brand" class="brand-name"></span>
+        <button id="search-open-btn" class="icon-btn" type="button" data-i18n-aria="search_chats_title" data-i18n-title="search_chats_title">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        </button>
       </div>
 
       <div class="topbar-right">
-        <button id="theme-toggle" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">
+        <button id="theme-toggle" class="icon-btn" type="button" data-i18n-aria="theme" data-i18n-title="theme">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
         </button>
-        <button id="settings-open" class="icon-btn" title="Settings" aria-label="Open settings">
+        <button id="settings-open" class="icon-btn" type="button" data-i18n-aria="settings" data-i18n-title="settings">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
       </div>
@@ -36,41 +39,103 @@
         <div class="sidebar-top">
           <button id="new-chat-btn" class="btn-secondary full-width" type="button">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            <span>New chat</span>
+            <span data-i18n="new_chat"></span>
           </button>
-          <input id="search-chats" class="search-input" type="search" placeholder="Search chats" aria-label="Search chats" />
         </div>
 
         <div class="sidebar-scroll">
           <div id="pinned-section" class="sidebar-section hidden">
-            <div class="sidebar-section-label">Pinned</div>
+            <div class="sidebar-section-label" data-i18n="pinned"></div>
             <div id="pinned-list" class="chat-list"></div>
           </div>
 
           <div class="sidebar-section">
             <div class="sidebar-section-row">
-              <span class="sidebar-section-label">Projects</span>
-              <button id="new-project-btn" class="text-btn" type="button">New project</button>
+              <span class="sidebar-section-label" data-i18n="projects"></span>
+              <button id="new-project-btn" class="text-btn" type="button" data-i18n="new_project"></button>
             </div>
             <div id="projects-list" class="chat-list"></div>
           </div>
 
           <div class="sidebar-section">
-            <div class="sidebar-section-label">Recents</div>
+            <div class="sidebar-section-label" data-i18n="recents"></div>
             <div id="recents-list" class="chat-list"></div>
           </div>
         </div>
 
-        <!-- Bottom Profile Row -->
+        <!-- Bottom Profile Row & Upward Account Menu -->
         <div class="sidebar-footer">
-          <div id="profile-menu" class="popover-menu profile-menu hidden" role="menu">
-            <button id="profile-settings" class="menu-item" type="button">Settings</button>
-            <button id="profile-theme" class="menu-item" type="button">Toggle theme</button>
-            <button id="profile-signout" class="menu-item danger hidden" type="button">Sign out</button>
+          <div id="account-menu" class="account-menu hidden" role="menu">
+            <div id="acct-email-header" class="acct-email-header"></div>
+            <button class="acct-item" type="button" data-acct-action="settings" role="menuitem">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span data-i18n="settings"></span>
+            </button>
+
+            <div class="acct-subwrap">
+              <button class="acct-item has-sub" type="button" data-acct-sub="lang" role="menuitem" aria-haspopup="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                <span data-i18n="language"></span>
+                <svg class="sub-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+              <div id="sub-lang" class="acct-submenu hidden" role="menu">
+                <button class="acct-item" type="button" data-set-lang="en"><span>English</span><span class="check-slot" id="chk-lang-en"></span></button>
+                <button class="acct-item" type="button" data-set-lang="hi"><span>हिन्दी</span><span class="check-slot" id="chk-lang-hi"></span></button>
+              </div>
+            </div>
+
+            <div class="acct-subwrap">
+              <button class="acct-item has-sub" type="button" data-acct-sub="help" role="menuitem" aria-haspopup="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                <span data-i18n="help"></span>
+                <svg class="sub-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+              <div id="sub-help" class="acct-submenu hidden" role="menu">
+                <button class="acct-item" type="button" data-acct-action="help-centre">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+                  <span data-i18n="help_centre"></span>
+                </button>
+                <button class="acct-item" type="button" data-acct-action="shortcuts">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></svg>
+                  <span data-i18n="keyboard_shortcuts"></span>
+                </button>
+                <button class="acct-item" type="button" data-acct-action="report">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+                  <span data-i18n="report_issue"></span>
+                </button>
+                <button class="acct-item" type="button" data-acct-action="about">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                  <span data-i18n="about_app"></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="acct-subwrap">
+              <button class="acct-item has-sub" type="button" data-acct-sub="theme" role="menuitem" aria-haspopup="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                <span data-i18n="theme"></span>
+                <svg class="sub-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+              <div id="sub-theme" class="acct-submenu hidden" role="menu">
+                <button class="acct-item" type="button" data-set-theme="light"><span data-i18n="theme_light"></span><span class="check-slot" id="chk-theme-light"></span></button>
+                <button class="acct-item" type="button" data-set-theme="dark"><span data-i18n="theme_dark"></span><span class="check-slot" id="chk-theme-dark"></span></button>
+                <button class="acct-item" type="button" data-set-theme="system"><span data-i18n="theme_system"></span><span class="check-slot" id="chk-theme-system"></span></button>
+              </div>
+            </div>
+
+            <button class="acct-item danger" type="button" data-acct-action="signout" role="menuitem">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+              <span data-i18n="sign_out"></span>
+            </button>
           </div>
+
           <button id="profile-btn" class="profile-btn" type="button">
             <span id="profile-avatar" class="profile-avatar hidden"></span>
-            <span id="profile-label" class="profile-label">Sign in</span>
+            <img id="profile-img" class="profile-img hidden" alt="" />
+            <span class="profile-meta">
+              <span id="profile-name" class="profile-name" data-i18n="sign_in"></span>
+              <span id="profile-email" class="profile-email hidden"></span>
+            </span>
           </button>
         </div>
       </aside>
@@ -81,19 +146,28 @@
         <div id="error-banner" class="error-banner hidden" role="alert">
           <span id="error-text"></span>
           <div class="error-actions">
-            <button id="error-retry" class="text-btn accent" type="button">Retry</button>
-            <button id="error-dismiss" class="icon-btn" type="button" aria-label="Dismiss error">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            <button id="error-retry" class="text-btn accent" type="button" data-i18n="retry"></button>
+            <button id="error-dismiss" class="icon-btn" type="button" data-i18n-aria="dismiss">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
           </div>
         </div>
 
-        <!-- Active Project Pill Bar (only when inside a project) -->
+        <!-- Guest Chat Import Banner -->
+        <div id="import-banner" class="project-banner hidden">
+          <span id="import-banner-text"></span>
+          <div class="project-banner-actions">
+            <button id="import-yes-btn" class="text-btn accent" type="button" data-i18n="import_yes"></button>
+            <button id="import-no-btn" class="text-btn" type="button" data-i18n="import_no"></button>
+          </div>
+        </div>
+
+        <!-- Active Project Banner -->
         <div id="project-banner" class="project-banner hidden">
           <span id="project-banner-name"></span>
           <div class="project-banner-actions">
-            <button id="project-manage-btn" class="text-btn" type="button">Manage</button>
-            <button id="project-exit-btn" class="text-btn" type="button">Exit project</button>
+            <button id="project-manage-btn" class="text-btn" type="button" data-i18n="manage"></button>
+            <button id="project-exit-btn" class="text-btn" type="button" data-i18n="exit_project"></button>
           </div>
         </div>
 
@@ -111,10 +185,7 @@
         <!-- Docked Composer + Controls + Faded Line -->
         <div class="composer-area">
           <div class="composer-box">
-            <!-- Row 1: Attachment Chips -->
             <div id="attachment-bar" class="attachment-bar hidden"></div>
-
-            <!-- Row 2: Textarea OR Inline Recording State -->
             <textarea id="prompt-input" rows="1" aria-label="Message input"></textarea>
 
             <div id="recording-bar" class="recording-bar hidden">
@@ -124,30 +195,29 @@
               </div>
               <canvas id="rec-waveform" width="320" height="24"></canvas>
               <div class="rec-actions">
-                <button id="rec-cancel-btn" class="btn-secondary btn-sm" type="button">Cancel</button>
-                <button id="rec-stop-btn" class="btn-primary btn-sm" type="button">Stop</button>
+                <button id="rec-cancel-btn" class="btn-secondary btn-sm" type="button" data-i18n="cancel"></button>
+                <button id="rec-stop-btn" class="btn-primary btn-sm" type="button" data-i18n="stop"></button>
               </div>
             </div>
 
-            <!-- Row 3: Left "+" | Right Mic + Send -->
             <div class="composer-toolbar">
               <div class="composer-left">
                 <input id="file-input" type="file" accept="image/*,.pdf,.txt,.docx,.csv" multiple class="hidden" />
                 <div class="plus-wrap">
-                  <button id="plus-btn" class="icon-btn" type="button" title="Add attachments" aria-label="Add attachments">
+                  <button id="plus-btn" class="icon-btn" type="button" data-i18n-aria="add_photos_files">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                   </button>
                   <div id="plus-menu" class="popover-menu plus-menu hidden" role="menu">
-                    <button id="menu-add-files" class="menu-item" type="button">Add photos &amp; files</button>
-                    <button id="menu-take-photo" class="menu-item" type="button">Take photo</button>
+                    <button id="menu-add-files" class="menu-item" type="button" data-i18n="add_photos_files"></button>
+                    <button id="menu-take-photo" class="menu-item" type="button" data-i18n="take_photo"></button>
                   </div>
                 </div>
               </div>
               <div class="composer-right">
-                <button id="mic-btn" class="icon-btn" type="button" title="Record voice (Ctrl+Shift+M)" aria-label="Record voice">
+                <button id="mic-btn" class="icon-btn" type="button" data-i18n-aria="sc_mic" data-i18n-title="sc_mic">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
                 </button>
-                <button id="send-btn" class="send-btn" type="button" title="Send (Enter)" aria-label="Send message">
+                <button id="send-btn" class="send-btn" type="button" data-i18n-aria="sc_send" data-i18n-title="sc_send">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
                 </button>
               </div>
@@ -159,179 +229,252 @@
             <select id="focus-select" class="select-inline" aria-label="Focus"></select>
           </div>
 
-          <div class="mistake-note">AI can make mistakes, so please double-check important responses.</div>
+          <div class="mistake-note" data-i18n="mistake_note"></div>
         </div>
       </main>
 
       <!-- Right-side 320px Image Tools Drawer -->
       <aside id="image-drawer" class="image-drawer hidden" aria-label="Image tools">
         <div class="drawer-header">
-          <span>Image tools</span>
-          <button id="drawer-close" class="icon-btn" type="button" aria-label="Close image tools">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <span data-i18n="image_tools"></span>
+          <button id="drawer-close" class="icon-btn" type="button" data-i18n-aria="close">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
         <div class="drawer-body">
-          <div class="preview-frame">
-            <img id="drawer-preview-img" alt="Preview" />
-          </div>
-          <button id="compare-btn" class="btn-secondary full-width" type="button">Hold to compare original</button>
+          <div class="preview-frame"><img id="drawer-preview-img" alt="" /></div>
+          <button id="compare-btn" class="btn-secondary full-width" type="button" data-i18n="hold_compare"></button>
           <div class="control-group">
-            <label class="toggle-row">
-              <span>Grayscale</span>
-              <input id="opt-grayscale" type="checkbox" />
-            </label>
-            <label class="toggle-row">
-              <span>Edge detection</span>
-              <input id="opt-edge" type="checkbox" />
-            </label>
+            <label class="toggle-row"><span data-i18n="grayscale"></span><input id="opt-grayscale" type="checkbox" /></label>
+            <label class="toggle-row"><span data-i18n="edge_detection"></span><input id="opt-edge" type="checkbox" /></label>
           </div>
           <div class="control-group">
-            <label class="slider-label"><span>Brightness</span><span id="val-brightness">1.0</span></label>
+            <label class="slider-label"><span data-i18n="brightness"></span><span id="val-brightness">1.0</span></label>
             <input id="opt-brightness" type="range" min="0.5" max="2.0" step="0.1" value="1.0" />
-            <label class="slider-label"><span>Contrast</span><span id="val-contrast">1.0</span></label>
+            <label class="slider-label"><span data-i18n="contrast"></span><span id="val-contrast">1.0</span></label>
             <input id="opt-contrast" type="range" min="0.5" max="2.0" step="0.1" value="1.0" />
           </div>
           <div id="image-meta-grid" class="meta-grid"></div>
-          <button id="reset-image-btn" class="text-btn" type="button">Reset adjustments</button>
+          <button id="reset-image-btn" class="text-btn" type="button" data-i18n="reset_adjustments"></button>
         </div>
       </aside>
     </div>
   </div>
 
-  <!-- Chat Item Context Menu -->
+  <!-- Chat Context Menu -->
   <div id="chat-ctx-menu" class="popover-menu ctx-menu hidden" role="menu">
-    <button id="ctx-pin" class="menu-item" type="button">Pin</button>
-    <button id="ctx-rename" class="menu-item" type="button">Rename</button>
-    <button id="ctx-share" class="menu-item" type="button">Share</button>
-    <button id="ctx-delete" class="menu-item danger" type="button">Delete</button>
+    <button id="ctx-pin" class="menu-item" type="button"></button>
+    <button id="ctx-rename" class="menu-item" type="button" data-i18n="rename"></button>
+    <button id="ctx-share" class="menu-item" type="button" data-i18n="share"></button>
+    <button id="ctx-delete" class="menu-item danger" type="button" data-i18n="delete"></button>
+  </div>
+
+  <!-- Search Modal (max-width 560px) -->
+  <div id="search-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-search">
+      <div class="search-modal-top">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="search-modal-input" class="search-modal-input" type="search" data-i18n-placeholder="search_placeholder" />
+        <button id="search-close" class="icon-btn" type="button" data-i18n-aria="close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
+      <div id="search-results" class="search-results"></div>
+    </div>
   </div>
 
   <!-- Webcam Modal -->
-  <div id="webcam-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Take photo">
+  <div id="webcam-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-header">
-        <span>Take photo</span>
-        <button id="webcam-close" class="icon-btn" type="button" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+        <span data-i18n="take_photo"></span>
+        <button id="webcam-close" class="icon-btn" type="button" data-i18n-aria="close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
-      <div class="modal-body">
-        <video id="webcam-video" autoplay playsinline></video>
-      </div>
+      <div class="modal-body"><video id="webcam-video" autoplay playsinline></video></div>
       <div class="modal-footer">
-        <button id="webcam-cancel" class="btn-secondary" type="button">Cancel</button>
-        <button id="webcam-capture" class="btn-primary" type="button">Capture</button>
+        <button id="webcam-cancel" class="btn-secondary" type="button" data-i18n="cancel"></button>
+        <button id="webcam-capture" class="btn-primary" type="button" data-i18n="capture"></button>
       </div>
     </div>
   </div>
 
-  <!-- Settings Modal -->
-  <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Settings">
-    <div class="modal-card">
+  <!-- Settings Modal (General + Account tabs) -->
+  <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-wide">
       <div class="modal-header">
-        <span>Settings</span>
-        <button id="settings-close" class="icon-btn" type="button" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+        <span data-i18n="settings"></span>
+        <button id="settings-close" class="icon-btn" type="button" data-i18n-aria="close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
-      <div class="modal-body modal-stack">
+      <div class="modal-tabs">
+        <button id="stab-general" class="modal-tab active" type="button" data-i18n="settings_general"></button>
+        <button id="stab-account" class="modal-tab" type="button" data-i18n="settings_account"></button>
+      </div>
+      <div id="spane-general" class="modal-body modal-stack">
         <div id="provider-keys-status" class="key-status-list"></div>
 
-        <label class="slider-label"><span>Temperature</span><span id="setting-temp-val">0.7</span></label>
-        <input id="setting-temp" type="range" min="0" max="1" step="0.05" value="0.7" />
-
-        <label class="toggle-row"><span>Enable TTS</span><input id="setting-tts" type="checkbox" checked /></label>
-        <label class="toggle-row"><span>Auto-play reply</span><input id="setting-autoplay" type="checkbox" /></label>
-
-        <label class="field-label" for="setting-lang">TTS language</label>
-        <select id="setting-lang" class="field-input">
+        <label class="field-label" for="setting-ui-lang" data-i18n="interface_language"></label>
+        <select id="setting-ui-lang" class="field-input">
           <option value="en">English</option>
-          <option value="hi">Hindi</option>
+          <option value="hi">हिन्दी</option>
         </select>
 
-        <label class="field-label" for="setting-theme">Theme</label>
+        <label class="field-label" for="setting-reply-lang" data-i18n="reply_language"></label>
+        <select id="setting-reply-lang" class="field-input">
+          <option value="auto" data-i18n="lang_auto"></option>
+          <option value="en">English</option>
+          <option value="hi">हिन्दी</option>
+        </select>
+
+        <label class="slider-label"><span data-i18n="temperature"></span><span id="setting-temp-val">0.7</span></label>
+        <input id="setting-temp" type="range" min="0" max="1" step="0.05" value="0.7" />
+
+        <label class="toggle-row"><span data-i18n="enable_tts"></span><input id="setting-tts" type="checkbox" checked /></label>
+        <label class="toggle-row"><span data-i18n="autoplay_reply"></span><input id="setting-autoplay" type="checkbox" /></label>
+
+        <label class="field-label" for="setting-theme" data-i18n="theme"></label>
         <select id="setting-theme" class="field-input">
-          <option value="dark">Dark</option>
-          <option value="light">Light</option>
+          <option value="dark" data-i18n="theme_dark"></option>
+          <option value="light" data-i18n="theme_light"></option>
+          <option value="system" data-i18n="theme_system"></option>
         </select>
 
         <div class="modal-actions-row">
-          <button id="export-md-btn" class="btn-secondary" type="button">Export Markdown</button>
-          <button id="export-json-btn" class="btn-secondary" type="button">Export JSON</button>
-          <button id="clear-chat-btn" class="btn-danger" type="button">Clear chat</button>
+          <button id="export-md-btn" class="btn-secondary" type="button" data-i18n="export_md"></button>
+          <button id="export-json-btn" class="btn-secondary" type="button" data-i18n="export_json"></button>
+          <button id="clear-chat-btn" class="btn-danger" type="button" data-i18n="clear_chat"></button>
+        </div>
+      </div>
+
+      <div id="spane-account" class="modal-body modal-stack hidden">
+        <div id="account-logged-out-note" class="muted-label" data-i18n="sign_in"></div>
+        <div id="account-logged-in-controls" class="modal-stack hidden">
+          <button id="export-account-btn" class="btn-secondary" type="button" data-i18n="export_my_data"></button>
+          <button id="logout-all-btn" class="btn-secondary" type="button" data-i18n="sign_out_all"></button>
+          <div class="danger-zone">
+            <label class="field-label" for="delete-acct-email" data-i18n="delete_account_confirm"></label>
+            <input id="delete-acct-email" class="field-input" type="email" />
+            <button id="delete-acct-btn" class="btn-danger" type="button" data-i18n="delete_account"></button>
+          </div>
         </div>
       </div>
     </div>
   </div>
 
   <!-- Sign In / Sign Up Modal -->
-  <div id="auth-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Sign in">
+  <div id="auth-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-header">
-        <span id="auth-modal-title">Sign in</span>
-        <button id="auth-close" class="icon-btn" type="button" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+        <span id="auth-modal-title" data-i18n="sign_in"></span>
+        <button id="auth-close" class="icon-btn" type="button" data-i18n-aria="close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
-      <form id="auth-form" class="modal-body modal-stack">
-        <div id="auth-error" class="inline-error hidden"></div>
-        <div id="auth-name-wrap" class="hidden">
-          <label class="field-label" for="auth-name">Name</label>
-          <input id="auth-name" class="field-input" type="text" placeholder="Your name" />
-        </div>
-        <div>
-          <label class="field-label" for="auth-email">Email</label>
-          <input id="auth-email" class="field-input" type="email" required placeholder="you@example.com" />
-        </div>
-        <div>
-          <label class="field-label" for="auth-password">Password</label>
-          <input id="auth-password" class="field-input" type="password" required minlength="6" placeholder="Minimum 6 characters" />
-        </div>
-        <div class="modal-footer-inline">
-          <button id="auth-switch-btn" class="text-btn" type="button">Create an account</button>
-          <button id="auth-submit-btn" class="btn-primary" type="submit">Sign in</button>
-        </div>
-      </form>
+      <div class="modal-body modal-stack">
+        <a id="google-login-btn" class="btn-google hidden" href="/auth/google/login">
+          <svg width="16" height="16" viewBox="0 0 24 24"><path fill="currentColor" d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81Z"/></svg>
+          <span data-i18n="continue_google"></span>
+        </a>
+        <div id="auth-divider" class="auth-divider hidden"><span data-i18n="or"></span></div>
+        <form id="auth-form" class="modal-stack">
+          <div id="auth-error" class="inline-error hidden"></div>
+          <div id="auth-name-wrap" class="hidden">
+            <label class="field-label" for="auth-name" data-i18n="name"></label>
+            <input id="auth-name" class="field-input" type="text" />
+          </div>
+          <div>
+            <label class="field-label" for="auth-email" data-i18n="email"></label>
+            <input id="auth-email" class="field-input" type="email" required />
+          </div>
+          <div>
+            <label class="field-label" for="auth-password" data-i18n="password"></label>
+            <input id="auth-password" class="field-input" type="password" required minlength="8" />
+          </div>
+          <div class="modal-footer-inline">
+            <button id="auth-switch-btn" class="text-btn" type="button"></button>
+            <button id="auth-submit-btn" class="btn-primary" type="submit"></button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Help Centre Modal -->
+  <div id="help-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <span data-i18n="help_centre"></span>
+        <button id="help-close" class="icon-btn" type="button" data-i18n-aria="close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
+      <div class="modal-body modal-stack">
+        <input id="help-search" class="field-input" type="search" data-i18n-placeholder="help_search_placeholder" />
+        <div id="help-faq-list" class="faq-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Keyboard Shortcuts Modal -->
+  <div id="shortcuts-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span data-i18n="keyboard_shortcuts"></span>
+        <button id="shortcuts-close" class="icon-btn" type="button" data-i18n-aria="close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
+      <div id="shortcuts-grid" class="modal-body shortcuts-grid"></div>
+    </div>
+  </div>
+
+  <!-- About Modal -->
+  <div id="about-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span data-i18n="about_app"></span>
+        <button id="about-close" class="icon-btn" type="button" data-i18n-aria="close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
+      <div class="modal-body modal-stack">
+        <div id="about-version" class="muted-label"></div>
+        <div data-i18n="about_desc"></div>
+      </div>
     </div>
   </div>
 
   <!-- Project Modal -->
-  <div id="project-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Project">
+  <div id="project-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-header">
-        <span id="project-modal-title">New project</span>
-        <button id="project-close" class="icon-btn" type="button" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+        <span id="project-modal-title" data-i18n="new_project"></span>
+        <button id="project-close" class="icon-btn" type="button" data-i18n-aria="close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
       <div class="modal-body modal-stack">
-        <label class="field-label" for="project-name-input">Project name</label>
-        <input id="project-name-input" class="field-input" type="text" placeholder="e.g. Calculus Exam Prep" />
-        <label class="field-label" for="project-inst-input">Custom instructions</label>
-        <textarea id="project-inst-input" class="field-input" rows="3" placeholder="Optional instructions applied to chats in this project"></textarea>
+        <label class="field-label" for="project-name-input" data-i18n="project_name"></label>
+        <input id="project-name-input" class="field-input" type="text" />
+        <label class="field-label" for="project-inst-input" data-i18n="project_instructions"></label>
+        <textarea id="project-inst-input" class="field-input" rows="3"></textarea>
         <div id="project-files-section" class="hidden">
-          <label class="field-label">Attached files</label>
+          <label class="field-label" data-i18n="attached_files"></label>
           <div id="project-files-list" class="project-files-list"></div>
           <input id="project-file-upload" type="file" accept=".pdf,.txt,.docx,.csv" class="hidden" />
-          <button id="project-add-file-btn" class="btn-secondary btn-sm" type="button">Add file</button>
+          <button id="project-add-file-btn" class="btn-secondary btn-sm" type="button" data-i18n="add_file"></button>
         </div>
       </div>
       <div class="modal-footer">
-        <button id="project-delete-btn" class="btn-danger hidden" type="button">Delete</button>
-        <button id="project-save-btn" class="btn-primary" type="button">Save</button>
+        <button id="project-delete-btn" class="btn-danger hidden" type="button" data-i18n="delete"></button>
+        <button id="project-save-btn" class="btn-primary" type="button" data-i18n="save"></button>
       </div>
     </div>
   </div>
 
   <!-- Share Modal -->
-  <div id="share-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Share chat">
+  <div id="share-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-header">
-        <span>Share chat</span>
-        <button id="share-close" class="icon-btn" type="button" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+        <span data-i18n="share_chat"></span>
+        <button id="share-close" class="icon-btn" type="button" data-i18n-aria="close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
       <div class="modal-body modal-stack">
-        <label class="field-label" for="share-url-input">Read-only link</label>
+        <label class="field-label" for="share-url-input" data-i18n="readonly_link"></label>
         <div class="share-url-row">
           <input id="share-url-input" class="field-input" type="text" readonly />
-          <button id="share-copy-btn" class="btn-primary" type="button">Copy link</button>
+          <button id="share-copy-btn" class="btn-primary" type="button" data-i18n="copy_link"></button>
         </div>
       </div>
       <div class="modal-footer">
-        <button id="share-revoke-btn" class="btn-danger" type="button">Revoke link</button>
+        <button id="share-revoke-btn" class="btn-danger" type="button" data-i18n="revoke_link"></button>
       </div>
     </div>
   </div>

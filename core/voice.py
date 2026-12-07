@@ -1,8 +1,19 @@
-"""Voice utilities: markdown stripping and gTTS synthesis returning MP3 bytes."""
+"""Voice utilities: markdown stripping, Devanagari detection, and gTTS synthesis."""
 
 import io
 import re
 from gtts import gTTS
+
+DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+
+
+def detect_tts_lang(text: str, reply_lang: str = "auto") -> str:
+    """Follow reply_lang when explicit; when auto, detect Devanagari for 'hi' else 'en'."""
+    if reply_lang in ("en", "hi"):
+        return reply_lang
+    if text and DEVANAGARI_RE.search(text):
+        return "hi"
+    return "en"
 
 
 def strip_markdown(text: str) -> str:

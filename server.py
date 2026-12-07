@@ -4,46 +4,72 @@ import base64
 import html
 import json
 import secrets
+import shutil
 from pathlib import Path
 from typing import Optional
-from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
+import uuid
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from sqlalchemy import text
 from sqlalchemy.orm import Session
+from starlette.middleware.sessions import SessionMiddleware
 
 from config import (
     APP_NAME,
+    APP_VERSION,
     DEFAULT_MODEL,
     DEFAULT_PROVIDER,
+    GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET,
+    ISSUE_REPORT_EMAIL,
     MAX_ATTACHMENTS,
     MAX_FILE_BYTES,
     MAX_OUTPUT_TOKENS,
     PROVIDER_LABELS,
     PROVIDER_MODELS,
+    SESSION_SECRET,
+    UPLOADS_DIR,
 )
 from core.auth import (
-    clear_session_cookie,
+    EMAIL_RE,
+    check_rate_limit,
+    create_server_session,
     get_current_user,
+    get_owned_or_404,
     hash_password,
-    set_session_cookie,
+    oauth,
+    process_google_userinfo,
+    require_user,
+    revoke_all_sessions,
+    revoke_current_session,
+    verify_csrf,
     verify_password,
 )
-from core.db import get_db, init_db
+from core.db import delete_fts_chat, get_db, init_db, sync_fts_chat_title, sync_fts_message
 from core.files import extract_text_from_file
 from core.history import build_history
-from core.models import Chat, Message, Project, ProjectFile, Share, User
+from core.models import Chat, Message, Project, ProjectFile, Share, UploadedFile, User, UserSettings
 from core.personas import FOCUS_OPTIONS, SUGGESTION_CARDS, get_system_instruction
 from core.providers import PROVIDERS, get_provider
 from core.router import route_focus
 from core.vision import extract_image_metadata, process_image
-from core.voice import text_to_speech_bytes
+from core.voice import detect_tts_lang, text_to_speech_bytes
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 
 init_db()
+UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+
 app = FastAPI(title=APP_NAME)
+app.add_middleware(SessionMiddleware, secret_key=SESSION_SECRET, same_site="lax")
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content={"message": str(exc.detail)})
 
 
 @app.exception_handler(Exception)
@@ -53,7 +79,8 @@ async def unhandled_exception_handler(_request: Request, _exc: Exception) -> JSO
 
 class TTSRequest(BaseModel):
     text: str
-    lang: str = "en"
+    lang: str = "auto"
+    reply_lang: str = "auto"
 
 
 class SignupRequest(BaseModel):
@@ -65,6 +92,27 @@ class SignupRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: str
     password: str
+
+
+class DeleteAccountRequest(BaseModel):
+    email: str
+
+
+class GuestImportRequest(BaseModel):
+    chats: list[dict]
+
+
+class SettingsUpdateRequest(BaseModel):
+    theme: Optional[str] = None
+    ui_lang: Optional[str] = None
+    reply_lang: Optional[str] = None
+    default_provider: Optional[str] = None
+    default_model: Optional[str] = None
+    default_focus: Optional[str] = None
+    tts_enabled: Optional[bool] = None
+    tts_lang: Optional[str] = None
+    tts_autoplay: Optional[bool] = None
+    temperature: Optional[float] = None
 
 
 class ChatCreateRequest(BaseModel):
@@ -107,6 +155,37 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
+def _sanitize_filename(name: str) -> str:
+    base = Path(name or "file").name
+    clean = "".join(ch if ch.isalnum() or ch in ("-", "_", ".") else "_" for ch in base)
+    return clean[:120] or "file"
+
+
+def _get_or_create_settings(db: Session, user: User) -> UserSettings:
+    st_row = db.query(UserSettings).filter(UserSettings.user_id == user.id).first()
+    if not st_row:
+        st_row = UserSettings(user_id=user.id)
+        db.add(st_row)
+        db.commit()
+        db.refresh(st_row)
+    return st_row
+
+
+def _serialize_settings(s: UserSettings) -> dict:
+    return {
+        "theme": s.theme,
+        "ui_lang": s.ui_lang,
+        "reply_lang": s.reply_lang,
+        "default_provider": s.default_provider,
+        "default_model": s.default_model,
+        "default_focus": s.default_focus,
+        "tts_enabled": s.tts_enabled,
+        "tts_lang": s.tts_lang,
+        "tts_autoplay": s.tts_autoplay,
+        "temperature": s.temperature,
+    }
+
+
 @app.get("/api/config")
 async def get_config() -> dict:
     providers_info = {}
@@ -119,6 +198,9 @@ async def get_config() -> dict:
         }
     return {
         "app_name": APP_NAME,
+        "app_version": APP_VERSION,
+        "issue_report_email": ISSUE_REPORT_EMAIL,
+        "google_auth_enabled": bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET),
         "default_provider": DEFAULT_PROVIDER,
         "default_model": DEFAULT_MODEL,
         "max_output_tokens": MAX_OUTPUT_TOKENS,
@@ -130,7 +212,276 @@ async def get_config() -> dict:
     }
 
 
-@app.post("/api/chat")
+# ---------------- Authentication Routes ----------------
+@app.post("/api/auth/signup", dependencies=[Depends(verify_csrf)])
+async def signup(payload: SignupRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    ip = request.client.host if request.client else "unknown"
+    check_rate_limit(ip, email)
+
+    if not EMAIL_RE.match(email):
+        return JSONResponse(status_code=400, content={"message": "Enter a valid email address."})
+    if len(payload.password) < 8:
+        return JSONResponse(status_code=400, content={"message": "Password must be at least 8 characters."})
+    if db.query(User).filter(User.email == email).first():
+        return JSONResponse(status_code=400, content={"message": "Unable to create account with this email."})
+
+    name = payload.name.strip() or email.split("@")[0]
+    user = User(email=email, name=name, password_hash=hash_password(payload.password))
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    db.add(UserSettings(user_id=user.id))
+    db.commit()
+
+    create_server_session(request, response, db, user.id)
+    return {"id": user.id, "email": user.email, "name": user.name, "picture": user.picture}
+
+
+@app.post("/api/auth/login", dependencies=[Depends(verify_csrf)])
+async def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    ip = request.client.host if request.client else "unknown"
+    check_rate_limit(ip, email)
+
+    user = db.query(User).filter(User.email == email).first()
+    if not user or not verify_password(payload.password, user.password_hash or ""):
+        return JSONResponse(status_code=401, content={"message": "Incorrect email or password."})
+
+    create_server_session(request, response, db, user.id)
+    return {"id": user.id, "email": user.email, "name": user.name, "picture": user.picture}
+
+
+@app.post("/api/auth/logout", dependencies=[Depends(verify_csrf)])
+async def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    revoke_current_session(request, response, db)
+    return {"ok": True}
+
+
+@app.post("/api/auth/logout-all", dependencies=[Depends(verify_csrf)])
+async def logout_all(response: Response, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    revoke_all_sessions(response, db, user.id)
+    return {"ok": True}
+
+
+@app.get("/api/auth/me")
+async def auth_me(user: User | None = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not user:
+        return {"authenticated": False, "user": None, "settings": None}
+    st_row = _get_or_create_settings(db, user)
+    return {
+        "authenticated": True,
+        "user": {
+            "id": user.id,
+            "email": user.email,
+            "name": user.name,
+            "picture": user.picture or "",
+        },
+        "settings": _serialize_settings(st_row),
+    }
+
+
+@app.get("/auth/google/login")
+async def google_login(request: Request):
+    if not (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET) or not hasattr(oauth, "google"):
+        return JSONResponse(status_code=503, content={"message": "Google sign-in is not configured."})
+    redirect_uri = str(request.url_for("google_callback"))
+    return await oauth.google.authorize_redirect(request, redirect_uri)
+
+
+@app.get("/auth/google/callback", name="google_callback")
+async def google_callback(request: Request, db: Session = Depends(get_db)):
+    if not hasattr(oauth, "google"):
+        return RedirectResponse(url="/?auth_error=google_not_configured")
+    try:
+        token = await oauth.google.authorize_access_token(request)
+        userinfo = token.get("userinfo")
+        if not userinfo:
+            userinfo = await oauth.google.userinfo(token=token)
+        user = process_google_userinfo(db, dict(userinfo))
+        resp = RedirectResponse(url="/")
+        create_server_session(request, resp, db, user.id)
+        return resp
+    except HTTPException as exc:
+        return RedirectResponse(url=f"/?auth_error={exc.detail}")
+    except Exception:
+        return RedirectResponse(url="/?auth_error=Google+sign-in+failed")
+
+
+# ---------------- Settings & Account Data Routes ----------------
+@app.get("/api/settings")
+async def get_settings(user: User = Depends(require_user), db: Session = Depends(get_db)):
+    return _serialize_settings(_get_or_create_settings(db, user))
+
+
+@app.patch("/api/settings", dependencies=[Depends(verify_csrf)])
+async def update_settings(
+    payload: SettingsUpdateRequest,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    st_row = _get_or_create_settings(db, user)
+    for field, val in payload.model_dump(exclude_none=True).items():
+        setattr(st_row, field, val)
+    db.commit()
+    db.refresh(st_row)
+    return _serialize_settings(st_row)
+
+
+@app.post("/api/account/import-guest", dependencies=[Depends(verify_csrf)])
+async def import_guest_chats(
+    payload: GuestImportRequest,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    imported = 0
+    for c in payload.chats:
+        msgs = c.get("messages") or []
+        if not msgs:
+            continue
+        chat_id = f"chat_{secrets.token_hex(6)}"
+        title = str(c.get("title") or "New chat")[:200]
+        chat = Chat(
+            id=chat_id,
+            user_id=user.id,
+            title=title,
+            pinned=bool(c.get("pinned", False)),
+            focus=str(c.get("focus") or "Auto")[:40],
+        )
+        db.add(chat)
+        db.flush()
+        for m in msgs:
+            if m.get("incomplete"):
+                continue
+            role = "model" if m.get("role") in ("assistant", "model") else "user"
+            content = str(m.get("content") or "")
+            msg = Message(chat_id=chat.id, role=role, content=content, has_image=bool(m.get("has_image")))
+            db.add(msg)
+            db.flush()
+            sync_fts_message(db, user.id, chat.id, msg.id, title, content)
+        imported += 1
+    db.commit()
+    return {"imported": imported}
+
+
+@app.get("/api/account/export")
+async def export_user_data(user: User = Depends(require_user), db: Session = Depends(get_db)):
+    chats = db.query(Chat).filter(Chat.user_id == user.id).all()
+    projects = db.query(Project).filter(Project.user_id == user.id).all()
+    st_row = _get_or_create_settings(db, user)
+    data = {
+        "user": {"email": user.email, "name": user.name},
+        "settings": _serialize_settings(st_row),
+        "projects": [
+            {
+                "id": p.id,
+                "name": p.name,
+                "instructions": p.instructions,
+                "files": [{"filename": f.filename, "extracted_text": f.extracted_text} for f in p.files],
+            }
+            for p in projects
+        ],
+        "chats": [
+            {
+                "id": c.id,
+                "title": c.title,
+                "pinned": c.pinned,
+                "focus": c.focus,
+                "messages": [{"role": m.role, "content": m.content} for m in c.messages],
+            }
+            for c in chats
+        ],
+    }
+    return Response(
+        content=json.dumps(data, indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition": 'attachment; filename="percepta-data-export.json"'},
+    )
+
+
+@app.delete("/api/account", dependencies=[Depends(verify_csrf)])
+async def delete_account(
+    payload: DeleteAccountRequest,
+    response: Response,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    if payload.email.strip().lower() != user.email.lower():
+        return JSONResponse(status_code=400, content={"message": "Email does not match your account."})
+
+    # Delete FTS5 entries for this user
+    db.execute(text("DELETE FROM search_fts WHERE user_id = :uid"), {"uid": user.id})
+
+    # Delete user's uploaded files directory on disk
+    user_dir = UPLOADS_DIR / str(user.id)
+    if user_dir.exists():
+        shutil.rmtree(user_dir, ignore_errors=True)
+
+    # Cascade delete user (sessions, settings, chats->messages, projects->project_files, shares, uploaded_files)
+    db.delete(user)
+    db.commit()
+    response.delete_cookie(key="percepta_session", samesite="lax")
+    return {"ok": True}
+
+
+# ---------------- Protected Uploaded Files ----------------
+@app.post("/api/files/upload", dependencies=[Depends(verify_csrf)])
+async def upload_user_file(
+    file: UploadFile = File(...),
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    raw = await file.read()
+    if not raw:
+        return JSONResponse(status_code=400, content={"message": "File is empty."})
+    if len(raw) > MAX_FILE_BYTES:
+        return JSONResponse(status_code=400, content={"message": "File exceeds the 10 MB limit."})
+
+    safe_name = _sanitize_filename(file.filename or "file")
+    file_id = uuid.uuid4().hex
+    user_dir = UPLOADS_DIR / str(user.id)
+    user_dir.mkdir(parents=True, exist_ok=True)
+    rel_path = f"{user.id}/{file_id}"
+    (UPLOADS_DIR / rel_path).write_bytes(raw)
+
+    rec = UploadedFile(
+        id=file_id,
+        user_id=user.id,
+        filename=safe_name,
+        content_type=file.content_type or "application/octet-stream",
+        storage_relpath=rel_path,
+        size_bytes=len(raw),
+    )
+    db.add(rec)
+    db.commit()
+    return {"id": rec.id, "filename": rec.filename, "size_bytes": rec.size_bytes}
+
+
+@app.get("/api/files/{file_id}")
+async def download_user_file(
+    file_id: str,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    rec = get_owned_or_404(db, UploadedFile, file_id, user)
+    target = UPLOADS_DIR / rec.storage_relpath
+    if not target.exists():
+        raise HTTPException(status_code=404, detail="Not found.")
+    return FileResponse(str(target), media_type=rec.content_type, filename=rec.filename)
+
+
+@app.post("/api/files/extract", dependencies=[Depends(verify_csrf)])
+async def extract_file_endpoint(file: UploadFile = File(...)):
+    raw_bytes = await file.read()
+    try:
+        text_out = extract_text_from_file(file.filename or "document.txt", raw_bytes)
+        return {"filename": _sanitize_filename(file.filename or "document.txt"), "text": text_out}
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"message": str(exc)})
+
+
+# ---------------- Chat, Preview, TTS ----------------
+@app.post("/api/chat", dependencies=[Depends(verify_csrf)])
 async def chat_endpoint(
     request: Request,
     prompt: str = Form(""),
@@ -138,11 +489,13 @@ async def chat_endpoint(
     provider: str = Form(DEFAULT_PROVIDER),
     model: str = Form(DEFAULT_MODEL),
     temperature: float = Form(0.7),
+    reply_lang: str = Form("auto"),
     history_json: str = Form("[]"),
     project_id: Optional[int] = Form(None),
     images: list[UploadFile] = File(default=[]),
     files: list[UploadFile] = File(default=[]),
     audio: Optional[UploadFile] = File(None),
+    user: User | None = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     try:
@@ -164,10 +517,7 @@ async def chat_endpoint(
         )
 
     if images and not prov.capabilities.get("vision"):
-        return JSONResponse(
-            status_code=400,
-            content={"message": "Selected model does not support image attachments."},
-        )
+        return JSONResponse(status_code=400, content={"message": "Selected model does not support image attachments."})
 
     processed_images: list[bytes] = []
     for img in images:
@@ -189,7 +539,7 @@ async def chat_endpoint(
         try:
             txt = extract_text_from_file(doc.filename or "file.txt", raw_doc)
             if txt:
-                extracted_docs.append(f"[File: {doc.filename}]\n{txt}")
+                extracted_docs.append(f"[File: {_sanitize_filename(doc.filename or 'file')}]\n{txt}")
         except ValueError as exc:
             return JSONResponse(status_code=400, content={"message": str(exc)})
 
@@ -203,8 +553,7 @@ async def chat_endpoint(
 
     user_prompt = prompt.strip()
     if extracted_docs:
-        docs_block = "\n\n".join(extracted_docs)
-        user_prompt = f"{docs_block}\n\n{user_prompt}".strip()
+        user_prompt = f"{'\n\n'.join(extracted_docs)}\n\n{user_prompt}".strip()
 
     audios_for_provider: list[bytes] = []
     if audio_bytes:
@@ -237,19 +586,18 @@ async def chat_endpoint(
 
     project_instructions = ""
     project_context = ""
-    if project_id is not None:
-        user = get_current_user(request, db)
-        if user:
-            proj = db.query(Project).filter(Project.id == project_id, Project.user_id == user.id).first()
-            if proj:
-                project_instructions = proj.instructions or ""
-                if proj.files:
-                    project_context = "\n\n".join(
-                        f"[{pf.filename}]\n{pf.extracted_text}" for pf in proj.files
-                    )
+    if project_id is not None and user:
+        proj = get_owned_or_404(db, Project, project_id, user)
+        project_instructions = proj.instructions or ""
+        if proj.files:
+            project_context = "\n\n".join(f"[{pf.filename}]\n{pf.extracted_text}" for pf in proj.files)
 
-    resolved_focus = route_focus(focus, user_prompt, has_image=bool(processed_images or history_payload["recent_image_b64"]))
-    sys_instruction = get_system_instruction(resolved_focus, project_instructions, project_context)
+    resolved_focus = route_focus(
+        focus, user_prompt, has_image=bool(processed_images or history_payload["recent_image_b64"])
+    )
+    sys_instruction = get_system_instruction(
+        resolved_focus, project_instructions, project_context, reply_lang=reply_lang
+    )
 
     attachments = {
         "images": processed_images,
@@ -290,7 +638,7 @@ async def chat_endpoint(
     )
 
 
-@app.post("/api/preview")
+@app.post("/api/preview", dependencies=[Depends(verify_csrf)])
 async def preview_endpoint(
     image: UploadFile = File(...),
     grayscale: bool = Form(False),
@@ -316,20 +664,11 @@ async def preview_endpoint(
         return JSONResponse(status_code=400, content={"message": "Invalid or unsupported image file."})
 
 
-@app.post("/api/files/extract")
-async def extract_file_endpoint(file: UploadFile = File(...)):
-    raw_bytes = await file.read()
-    try:
-        text = extract_text_from_file(file.filename or "document.txt", raw_bytes)
-        return {"filename": file.filename, "text": text}
-    except ValueError as exc:
-        return JSONResponse(status_code=400, content={"message": str(exc)})
-
-
-@app.post("/api/tts")
+@app.post("/api/tts", dependencies=[Depends(verify_csrf)])
 async def tts_endpoint(payload: TTSRequest):
     try:
-        audio_bytes = text_to_speech_bytes(payload.text, lang=payload.lang)
+        effective_lang = detect_tts_lang(payload.text, payload.reply_lang if payload.lang == "auto" else payload.lang)
+        audio_bytes = text_to_speech_bytes(payload.text, lang=effective_lang)
         return Response(content=audio_bytes, media_type="audio/mpeg")
     except ValueError:
         return JSONResponse(status_code=400, content={"message": "No speakable text found."})
@@ -337,56 +676,69 @@ async def tts_endpoint(payload: TTSRequest):
         return JSONResponse(status_code=500, content={"message": "Text-to-speech service failed."})
 
 
-# ---------------- Auth Routes ----------------
-@app.post("/api/auth/signup")
-async def signup(payload: SignupRequest, response: Response, db: Session = Depends(get_db)):
-    email = payload.email.strip().lower()
-    if not email or "@" not in email:
-        return JSONResponse(status_code=400, content={"message": "Enter a valid email address."})
-    if len(payload.password) < 6:
-        return JSONResponse(status_code=400, content={"message": "Password must be at least 6 characters."})
-    if db.query(User).filter(User.email == email).first():
-        return JSONResponse(status_code=409, content={"message": "An account with this email already exists."})
+# ---------------- FTS5 Search ----------------
+@app.get("/api/search")
+async def search_chats(q: str = "", user: User = Depends(require_user), db: Session = Depends(get_db)):
+    query = q.strip()
+    if not query:
+        recent = (
+            db.query(Chat)
+            .filter(Chat.user_id == user.id)
+            .order_by(Chat.updated_at.desc())
+            .limit(5)
+            .all()
+        )
+        return [
+            {
+                "chat_id": c.id,
+                "message_id": None,
+                "title": c.title,
+                "snippet": "",
+                "updated_at": c.updated_at.isoformat() if c.updated_at else "",
+            }
+            for c in recent
+        ]
 
-    name = payload.name.strip() or email.split("@")[0]
-    user = User(email=email, name=name, password_hash=hash_password(payload.password))
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-    set_session_cookie(response, user.id)
-    return {"id": user.id, "email": user.email, "name": user.name}
+    if len(query) < 2:
+        return []
 
+    # Escape FTS5 special operators cleanly by quoting terms
+    safe_terms = [f'"{tok.replace(chr(34), "")}"*' for tok in query.split() if tok]
+    if not safe_terms:
+        return []
+    fts_expr = " ".join(safe_terms)
 
-@app.post("/api/auth/login")
-async def login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)):
-    email = payload.email.strip().lower()
-    user = db.query(User).filter(User.email == email).first()
-    if not user or not verify_password(payload.password, user.password_hash):
-        return JSONResponse(status_code=401, content={"message": "Invalid email or password."})
-    set_session_cookie(response, user.id)
-    return {"id": user.id, "email": user.email, "name": user.name}
+    rows = db.execute(
+        text(
+            """
+            SELECT f.chat_id, f.message_id, f.title,
+                   snippet(search_fts, 4, '<mark>', '</mark>', '...', 12) AS snip,
+                   c.updated_at
+            FROM search_fts f
+            JOIN chats c ON c.id = f.chat_id
+            WHERE f.user_id = :uid AND search_fts MATCH :expr
+            ORDER BY c.updated_at DESC
+            LIMIT 20
+            """
+        ),
+        {"uid": user.id, "expr": fts_expr},
+    ).fetchall()
 
-
-@app.post("/api/auth/logout")
-async def logout(response: Response):
-    clear_session_cookie(response)
-    return {"ok": True}
-
-
-@app.get("/api/auth/me")
-async def auth_me(request: Request, db: Session = Depends(get_db)):
-    user = get_current_user(request, db)
-    if not user:
-        return {"authenticated": False, "user": None}
-    return {"authenticated": True, "user": {"id": user.id, "email": user.email, "name": user.name}}
+    results = []
+    for row in rows:
+        results.append({
+            "chat_id": row[0],
+            "message_id": row[1] if row[1] else None,
+            "title": row[2] or "New chat",
+            "snippet": row[3] or "",
+            "updated_at": str(row[4] or ""),
+        })
+    return results
 
 
 # ---------------- Chats Persistence Routes ----------------
 @app.get("/api/chats")
-async def list_chats(request: Request, db: Session = Depends(get_db)):
-    user = get_current_user(request, db)
-    if not user:
-        return JSONResponse(status_code=401, content={"message": "Sign in required."})
+async def list_chats(user: User = Depends(require_user), db: Session = Depends(get_db)):
     chats = (
         db.query(Chat)
         .filter(Chat.user_id == user.id)
@@ -400,8 +752,9 @@ async def list_chats(request: Request, db: Session = Depends(get_db)):
             "pinned": c.pinned,
             "focus": c.focus,
             "project_id": c.project_id,
+            "updated_at": c.updated_at.isoformat() if c.updated_at else "",
             "messages": [
-                {"role": m.role, "content": m.content, "has_image": m.has_image}
+                {"id": m.id, "role": m.role, "content": m.content, "has_image": m.has_image}
                 for m in c.messages
             ],
         }
@@ -409,11 +762,23 @@ async def list_chats(request: Request, db: Session = Depends(get_db)):
     ]
 
 
-@app.post("/api/chats")
-async def create_chat(payload: ChatCreateRequest, request: Request, db: Session = Depends(get_db)):
-    user = get_current_user(request, db)
-    if not user:
-        return JSONResponse(status_code=401, content={"message": "Sign in required."})
+@app.get("/api/chats/{chat_id}")
+async def get_chat(chat_id: str, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    c = get_owned_or_404(db, Chat, chat_id, user)
+    return {
+        "id": c.id,
+        "title": c.title,
+        "pinned": c.pinned,
+        "focus": c.focus,
+        "project_id": c.project_id,
+        "messages": [{"id": m.id, "role": m.role, "content": m.content, "has_image": m.has_image} for m in c.messages],
+    }
+
+
+@app.post("/api/chats", dependencies=[Depends(verify_csrf)])
+async def create_chat(payload: ChatCreateRequest, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    if payload.project_id is not None:
+        get_owned_or_404(db, Project, payload.project_id, user)
     chat_id = payload.id or f"chat_{secrets.token_hex(6)}"
     chat = Chat(
         id=chat_id,
@@ -423,63 +788,69 @@ async def create_chat(payload: ChatCreateRequest, request: Request, db: Session 
         project_id=payload.project_id,
     )
     db.add(chat)
+    db.flush()
+    sync_fts_message(db, user.id, chat.id, 0, chat.title, "")
     db.commit()
-    return {"id": chat.id, "title": chat.title, "pinned": chat.pinned, "focus": chat.focus, "project_id": chat.project_id, "messages": []}
+    return {
+        "id": chat.id,
+        "title": chat.title,
+        "pinned": chat.pinned,
+        "focus": chat.focus,
+        "project_id": chat.project_id,
+        "messages": [],
+    }
 
 
-@app.patch("/api/chats/{chat_id}")
-async def update_chat(chat_id: str, payload: ChatUpdateRequest, request: Request, db: Session = Depends(get_db)):
-    user = get_current_user(request, db)
-    if not user:
-        return JSONResponse(status_code=401, content={"message": "Sign in required."})
-    chat = db.query(Chat).filter(Chat.id == chat_id, Chat.user_id == user.id).first()
-    if not chat:
-        return JSONResponse(status_code=404, content={"message": "Chat not found."})
+@app.patch("/api/chats/{chat_id}", dependencies=[Depends(verify_csrf)])
+async def update_chat(
+    chat_id: str,
+    payload: ChatUpdateRequest,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    chat = get_owned_or_404(db, Chat, chat_id, user)
     if payload.title is not None:
         chat.title = payload.title[:200]
+        sync_fts_chat_title(db, chat.id, chat.title)
     if payload.pinned is not None:
         chat.pinned = payload.pinned
     if payload.focus is not None:
         chat.focus = payload.focus
     if payload.project_id is not None:
+        get_owned_or_404(db, Project, payload.project_id, user)
         chat.project_id = payload.project_id
     db.commit()
     return {"ok": True}
 
 
-@app.delete("/api/chats/{chat_id}")
-async def delete_chat(chat_id: str, request: Request, db: Session = Depends(get_db)):
-    user = get_current_user(request, db)
-    if not user:
-        return JSONResponse(status_code=401, content={"message": "Sign in required."})
-    chat = db.query(Chat).filter(Chat.id == chat_id, Chat.user_id == user.id).first()
-    if not chat:
-        return JSONResponse(status_code=404, content={"message": "Chat not found."})
+@app.delete("/api/chats/{chat_id}", dependencies=[Depends(verify_csrf)])
+async def delete_chat(chat_id: str, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    chat = get_owned_or_404(db, Chat, chat_id, user)
+    delete_fts_chat(db, chat.id)
     db.delete(chat)
     db.commit()
     return {"ok": True}
 
 
-@app.post("/api/chats/{chat_id}/messages")
-async def save_message(chat_id: str, payload: MessageSaveRequest, request: Request, db: Session = Depends(get_db)):
-    user = get_current_user(request, db)
-    if not user:
-        return JSONResponse(status_code=401, content={"message": "Sign in required."})
-    chat = db.query(Chat).filter(Chat.id == chat_id, Chat.user_id == user.id).first()
-    if not chat:
-        return JSONResponse(status_code=404, content={"message": "Chat not found."})
+@app.post("/api/chats/{chat_id}/messages", dependencies=[Depends(verify_csrf)])
+async def save_message(
+    chat_id: str,
+    payload: MessageSaveRequest,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    chat = get_owned_or_404(db, Chat, chat_id, user)
     msg = Message(chat_id=chat.id, role=payload.role, content=payload.content, has_image=payload.has_image)
     db.add(msg)
+    db.flush()
+    sync_fts_message(db, user.id, chat.id, msg.id, chat.title, msg.content)
     db.commit()
     return {"id": msg.id}
 
 
 # ---------------- Projects Routes ----------------
 @app.get("/api/projects")
-async def list_projects(request: Request, db: Session = Depends(get_db)):
-    user = get_current_user(request, db)
-    if not user:
-        return []
+async def list_projects(user: User = Depends(require_user), db: Session = Depends(get_db)):
     projects = db.query(Project).filter(Project.user_id == user.id).order_by(Project.created_at.desc()).all()
     return [
         {
@@ -492,11 +863,19 @@ async def list_projects(request: Request, db: Session = Depends(get_db)):
     ]
 
 
-@app.post("/api/projects")
-async def create_project(payload: ProjectCreateRequest, request: Request, db: Session = Depends(get_db)):
-    user = get_current_user(request, db)
-    if not user:
-        return JSONResponse(status_code=401, content={"message": "Sign in to create projects."})
+@app.get("/api/projects/{project_id}")
+async def get_project(project_id: int, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    p = get_owned_or_404(db, Project, project_id, user)
+    return {
+        "id": p.id,
+        "name": p.name,
+        "instructions": p.instructions,
+        "files": [{"id": f.id, "filename": f.filename} for f in p.files],
+    }
+
+
+@app.post("/api/projects", dependencies=[Depends(verify_csrf)])
+async def create_project(payload: ProjectCreateRequest, user: User = Depends(require_user), db: Session = Depends(get_db)):
     name = payload.name.strip()
     if not name:
         return JSONResponse(status_code=400, content={"message": "Project name is required."})
@@ -507,14 +886,14 @@ async def create_project(payload: ProjectCreateRequest, request: Request, db: Se
     return {"id": proj.id, "name": proj.name, "instructions": proj.instructions, "files": []}
 
 
-@app.patch("/api/projects/{project_id}")
-async def update_project(project_id: int, payload: ProjectUpdateRequest, request: Request, db: Session = Depends(get_db)):
-    user = get_current_user(request, db)
-    if not user:
-        return JSONResponse(status_code=401, content={"message": "Sign in required."})
-    proj = db.query(Project).filter(Project.id == project_id, Project.user_id == user.id).first()
-    if not proj:
-        return JSONResponse(status_code=404, content={"message": "Project not found."})
+@app.patch("/api/projects/{project_id}", dependencies=[Depends(verify_csrf)])
+async def update_project(
+    project_id: int,
+    payload: ProjectUpdateRequest,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    proj = get_owned_or_404(db, Project, project_id, user)
     if payload.name is not None:
         proj.name = payload.name.strip()[:120]
     if payload.instructions is not None:
@@ -523,33 +902,29 @@ async def update_project(project_id: int, payload: ProjectUpdateRequest, request
     return {"ok": True}
 
 
-@app.delete("/api/projects/{project_id}")
-async def delete_project(project_id: int, request: Request, db: Session = Depends(get_db)):
-    user = get_current_user(request, db)
-    if not user:
-        return JSONResponse(status_code=401, content={"message": "Sign in required."})
-    proj = db.query(Project).filter(Project.id == project_id, Project.user_id == user.id).first()
-    if not proj:
-        return JSONResponse(status_code=404, content={"message": "Project not found."})
+@app.delete("/api/projects/{project_id}", dependencies=[Depends(verify_csrf)])
+async def delete_project(project_id: int, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    proj = get_owned_or_404(db, Project, project_id, user)
     db.delete(proj)
     db.commit()
     return {"ok": True}
 
 
-@app.post("/api/projects/{project_id}/files")
-async def upload_project_file(project_id: int, request: Request, file: UploadFile = File(...), db: Session = Depends(get_db)):
-    user = get_current_user(request, db)
-    if not user:
-        return JSONResponse(status_code=401, content={"message": "Sign in required."})
-    proj = db.query(Project).filter(Project.id == project_id, Project.user_id == user.id).first()
-    if not proj:
-        return JSONResponse(status_code=404, content={"message": "Project not found."})
+@app.post("/api/projects/{project_id}/files", dependencies=[Depends(verify_csrf)])
+async def upload_project_file(
+    project_id: int,
+    file: UploadFile = File(...),
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    proj = get_owned_or_404(db, Project, project_id, user)
     raw = await file.read()
+    safe_name = _sanitize_filename(file.filename or "file.txt")
     try:
-        text = extract_text_from_file(file.filename or "file.txt", raw)
+        text_out = extract_text_from_file(safe_name, raw)
     except ValueError as exc:
         return JSONResponse(status_code=400, content={"message": str(exc)})
-    pf = ProjectFile(project_id=proj.id, filename=file.filename or "file.txt", extracted_text=text)
+    pf = ProjectFile(user_id=user.id, project_id=proj.id, filename=safe_name, extracted_text=text_out)
     db.add(pf)
     db.commit()
     db.refresh(pf)
@@ -557,10 +932,13 @@ async def upload_project_file(project_id: int, request: Request, file: UploadFil
 
 
 # ---------------- Share Routes ----------------
-@app.post("/api/share")
-async def create_share(payload: ShareCreateRequest, request: Request, db: Session = Depends(get_db)):
-    user = get_current_user(request, db)
-    share_id = secrets.token_urlsafe(7)[:10]
+@app.post("/api/share", dependencies=[Depends(verify_csrf)])
+async def create_share(
+    payload: ShareCreateRequest,
+    user: User | None = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    share_id = secrets.token_urlsafe(9)  # >= 12 chars URL-safe
     clean_msgs = [
         {"role": m.get("role", "user"), "content": m.get("content", "")}
         for m in payload.messages
@@ -578,14 +956,17 @@ async def create_share(payload: ShareCreateRequest, request: Request, db: Sessio
     return {"id": share_id, "url": f"/s/{share_id}"}
 
 
-@app.delete("/api/share/{share_id}")
-async def revoke_share(share_id: str, request: Request, db: Session = Depends(get_db)):
+@app.delete("/api/share/{share_id}", dependencies=[Depends(verify_csrf)])
+async def revoke_share(
+    share_id: str,
+    user: User | None = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     share = db.query(Share).filter(Share.id == share_id).first()
     if not share:
-        return JSONResponse(status_code=404, content={"message": "Share link not found."})
-    user = get_current_user(request, db)
+        raise HTTPException(status_code=404, detail="Not found.")
     if share.user_id is not None and (not user or user.id != share.user_id):
-        return JSONResponse(status_code=403, content={"message": "Not authorized to revoke this link."})
+        raise HTTPException(status_code=404, detail="Not found.")
     share.revoked = True
     db.commit()
     return {"ok": True}

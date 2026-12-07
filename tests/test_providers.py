@@ -82,5 +82,9 @@ def test_stream_without_done_produces_error_event(monkeypatch):
 
     monkeypatch.setitem(server.PROVIDERS, "gemini", BrokenProvider())
     client = TestClient(server.app)
-    res = client.post("/api/chat", data={"prompt": "hi", "provider": "gemini", "model": "gemini-3.5-flash-lite"})
+    res = client.post(
+        "/api/chat",
+        data={"prompt": "hi", "provider": "gemini", "model": "gemini-3.5-flash-lite"},
+        headers={"X-Requested-With": "Percepta"},
+    )
     assert "event: error" in res.text

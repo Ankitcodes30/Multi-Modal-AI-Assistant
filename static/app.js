@@ -13,58 +13,110 @@
 
   const state = {
     config: null,
+    i18n: { en: {}, hi: {} },
     user: null,
     chats: [],
     projects: [],
     activeChatId: null,
     activeProjectId: null,
-    searchQuery: "",
     streaming: false,
     lastRetryPayload: null,
     ctxTargetChatId: null,
     editingProjectId: null,
     activeShareId: null,
-    attachments: {
-      images: [], // { id, file, url, processedBlob, processedUrl, grayscale, edge, brightness, contrast, metadata }
-      files: [],  // { id, file }
-      audio: null, // { blob, durationSec }
-    },
+    searchResults: [],
+    searchSelectedIdx: 0,
+    attachments: { images: [], files: [], audio: null },
     activeImageId: null,
-    recording: {
-      active: false,
-      cancelled: false,
-      recorder: null,
-      stream: null,
-      chunks: [],
-      timerId: null,
-      startedAt: 0,
-      animId: null,
-      audioCtx: null,
-    },
+    recording: { active: false, cancelled: false, recorder: null, stream: null, chunks: [], timerId: null, startedAt: 0, animId: null, audioCtx: null },
     webcamStream: null,
     audioPlayer: null,
     settings: {
       theme: "dark",
-      provider: "gemini",
-      model: "gemini-3.5-flash-lite",
-      focus: "Auto",
+      ui_lang: "en",
+      reply_lang: "auto",
+      default_provider: "gemini",
+      default_model: "gemini-3.5-flash-lite",
+      default_focus: "Auto",
+      tts_enabled: true,
+      tts_autoplay: false,
+      tts_lang: "en",
       temperature: 0.7,
-      ttsEnabled: true,
-      ttsAutoPlay: false,
-      ttsLang: "en",
     },
   };
 
   const el = (id) => document.getElementById(id);
 
+  function apiFetch(url, opts = {}) {
+    const headers = new Headers(opts.headers || {});
+    headers.set("X-Requested-With", "Percepta");
+    return fetch(url, { ...opts, headers });
+  }
+
+  // ---------------- i18n ----------------
+  function t(key, vars = {}) {
+    const lang = state.settings.ui_lang || "en";
+    let str = state.i18n[lang]?.[key] || state.i18n.en?.[key] || key;
+    for (const [k, v] of Object.entries(vars)) {
+      str = str.replace(`{${k}}`, String(v));
+    }
+    return str;
+  }
+
+  async function loadTranslations() {
+    const [enRes, hiRes] = await Promise.all([
+      fetch("/static/i18n/en.json"),
+      fetch("/static/i18n/hi.json"),
+    ]);
+    if (enRes.ok) state.i18n.en = await enRes.json();
+    if (hiRes.ok) state.i18n.hi = await hiRes.json();
+  }
+
+  function applyTranslations() {
+    document.documentElement.lang = state.settings.ui_lang || "en";
+    document.querySelectorAll("[data-i18n]").forEach((node) => {
+      node.textContent = t(node.getAttribute("data-i18n"));
+    });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach((node) => {
+      node.placeholder = t(node.getAttribute("data-i18n-placeholder"));
+    });
+    document.querySelectorAll("[data-i18n-aria]").forEach((node) => {
+      node.setAttribute("aria-label", t(node.getAttribute("data-i18n-aria")));
+    });
+    document.querySelectorAll("[data-i18n-title]").forEach((node) => {
+      node.title = t(node.getAttribute("data-i18n-title"));
+    });
+
+    if (state.config) {
+      el("prompt-input").placeholder = t("message_placeholder");
+      el("about-version").textContent = `${t("version")} ${state.config.app_version}`;
+      renderSuggestionCards();
+      renderKeyStatus();
+    }
+
+    el("chk-lang-en").textContent = state.settings.ui_lang === "en" ? "✓" : "";
+    el("chk-lang-hi").textContent = state.settings.ui_lang === "hi" ? "✓" : "";
+    el("chk-theme-light").textContent = state.settings.theme === "light" ? "✓" : "";
+    el("chk-theme-dark").textContent = state.settings.theme === "dark" ? "✓" : "";
+    el("chk-theme-system").textContent = state.settings.theme === "system" ? "✓" : "";
+
+    renderHelpFaq();
+    renderShortcutsGrid();
+    updateProfileUI();
+  }
+
+  async function setUiLanguage(lang) {
+    state.settings.ui_lang = lang;
+    el("setting-ui-lang").value = lang;
+    await persistSettings({ ui_lang: lang });
+    applyTranslations();
+  }
+
   // ---------------- Markdown + Auto-Close Streaming ----------------
   function closeUnclosedMarkdown(text) {
     let out = text || "";
     const fenceCount = (out.match(/```/g) || []).length;
-    if (fenceCount % 2 === 1) {
-      out += "\n```";
-      return out;
-    }
+    if (fenceCount % 2 === 1) return out + "\n```";
     const boldCount = (out.match(/\*\*/g) || []).length;
     if (boldCount % 2 === 1) out += "**";
     const backtickCount = (out.replace(/```[\s\S]*?```/g, "").match(/`/g) || []).length;
@@ -87,8 +139,8 @@
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "code-copy-btn";
-        btn.setAttribute("aria-label", "Copy code");
-        btn.title = "Copy code";
+        btn.setAttribute("aria-label", t("copy"));
+        btn.title = t("copy");
         btn.innerHTML = ICONS.copy;
         btn.addEventListener("click", () => copyWithFeedback(code ? code.textContent : pre.textContent, btn));
         pre.appendChild(btn);
@@ -101,32 +153,38 @@
       await navigator.clipboard.writeText(text);
       const prev = btn.innerHTML;
       btn.innerHTML = ICONS.check;
-      setTimeout(() => {
-        btn.innerHTML = prev;
-      }, 1500);
+      setTimeout(() => (btn.innerHTML = prev), 1500);
     } catch {
-      showError("Clipboard permission denied.");
+      showError(t("err_clipboard"));
     }
   }
 
   // ---------------- Init ----------------
   async function init() {
-    loadSettings();
-    applyTheme(state.settings.theme);
+    loadGuestSettings();
+    await loadTranslations();
+    applyTheme(state.settings.theme, false);
     if (window.marked) window.marked.setOptions({ breaks: true, gfm: true });
     if (window.innerWidth <= 900) el("sidebar").classList.add("collapsed");
 
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("auth_error")) {
+      showError(params.get("auth_error"));
+      window.history.replaceState({}, "", "/");
+    }
+
     try {
-      const cfgRes = await fetch("/api/config");
-      if (!cfgRes.ok) throw new Error("Failed to load config");
+      const cfgRes = await apiFetch("/api/config");
+      if (!cfgRes.ok) throw new Error("config failed");
       state.config = await cfgRes.json();
       applyAppIdentity();
       populateControls();
     } catch {
-      showError("Unable to reach server. Verify uvicorn is running.");
+      showError(t("err_network"));
     }
 
     await refreshAuthAndData();
+    applyTranslations();
     bindEvents();
   }
 
@@ -135,33 +193,50 @@
     document.title = name;
     el("header-brand").textContent = name;
     el("empty-brand").textContent = name;
-    el("prompt-input").placeholder = `Message ${name}`;
   }
 
-  function loadSettings() {
+  function loadGuestSettings() {
     try {
       const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "null");
       if (saved) Object.assign(state.settings, saved);
     } catch {}
   }
 
-  function saveSettings() {
+  async function persistSettings(partial = {}) {
+    Object.assign(state.settings, partial);
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+    if (state.user) {
+      await apiFetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(partial),
+      }).catch(() => {});
+    }
   }
 
-  function applyTheme(theme) {
-    state.settings.theme = theme;
-    document.documentElement.setAttribute("data-theme", theme);
+  function resolveTheme(themeSetting) {
+    if (themeSetting === "system") {
+      return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    }
+    return themeSetting === "light" ? "light" : "dark";
+  }
+
+  function applyTheme(themeSetting, save = true) {
+    state.settings.theme = themeSetting;
+    const effective = resolveTheme(themeSetting);
+    document.documentElement.setAttribute("data-theme", effective);
     el("hljs-theme").href =
-      theme === "light" ? "/static/vendor/github.min.css" : "/static/vendor/github-dark.min.css";
-    el("setting-theme").value = theme;
-    saveSettings();
+      effective === "light" ? "/static/vendor/github.min.css" : "/static/vendor/github-dark.min.css";
+    el("setting-theme").value = themeSetting;
+    if (save) persistSettings({ theme: themeSetting });
+    if (state.i18n.en.theme) applyTranslations();
   }
 
   function populateControls() {
-    const { providers, focus_options, suggestion_cards } = state.config;
+    const { providers, focus_options, google_auth_enabled } = state.config;
+    el("google-login-btn").classList.toggle("hidden", !google_auth_enabled);
+    el("auth-divider").classList.toggle("hidden", !google_auth_enabled);
 
-    // Model dropdown grouped by provider
     const modelSel = el("model-select");
     modelSel.innerHTML = "";
     let firstAvailable = null;
@@ -178,75 +253,93 @@
       }
       modelSel.appendChild(group);
     }
-    const currentVal = `${state.settings.provider}::${state.settings.model}`;
-    const validOpt = Array.from(modelSel.options).find((o) => o.value === currentVal && !o.disabled);
-    if (validOpt) {
-      modelSel.value = currentVal;
-    } else if (firstAvailable) {
+    const curVal = `${state.settings.default_provider}::${state.settings.default_model}`;
+    const valid = Array.from(modelSel.options).find((o) => o.value === curVal && !o.disabled);
+    if (valid) modelSel.value = curVal;
+    else if (firstAvailable) {
       modelSel.value = firstAvailable;
       const [p, m] = firstAvailable.split("::");
-      state.settings.provider = p;
-      state.settings.model = m;
+      state.settings.default_provider = p;
+      state.settings.default_model = m;
     }
 
-    // Focus dropdown
     const focusSel = el("focus-select");
     focusSel.innerHTML = focus_options
       .map((f) => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`)
       .join("");
-    focusSel.value = focus_options.includes(state.settings.focus) ? state.settings.focus : "Auto";
+    focusSel.value = focus_options.includes(state.settings.default_focus) ? state.settings.default_focus : "Auto";
 
-    // Suggestion cards
+    syncSettingsInputs();
+  }
+
+  function syncSettingsInputs() {
+    el("setting-ui-lang").value = state.settings.ui_lang;
+    el("setting-reply-lang").value = state.settings.reply_lang;
+    el("setting-temp").value = state.settings.temperature;
+    el("setting-temp-val").textContent = String(state.settings.temperature);
+    el("setting-tts").checked = state.settings.tts_enabled;
+    el("setting-autoplay").checked = state.settings.tts_autoplay;
+    el("setting-theme").value = state.settings.theme;
+  }
+
+  function renderSuggestionCards() {
+    if (!state.config) return;
     const grid = el("suggestion-grid");
     grid.innerHTML = "";
-    suggestion_cards.forEach((card) => {
+    state.config.suggestion_cards.forEach((card) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "suggestion-card";
-      btn.textContent = card.title;
+      btn.textContent = t(card.title_key);
       btn.addEventListener("click", () => {
-        state.settings.focus = card.focus;
-        focusSel.value = card.focus;
-        saveSettings();
-        el("prompt-input").value = card.prompt;
+        state.settings.default_focus = card.focus;
+        el("focus-select").value = card.focus;
+        persistSettings({ default_focus: card.focus });
+        el("prompt-input").value = t(card.prompt_key);
         autoResizeTextarea();
         el("prompt-input").focus();
       });
       grid.appendChild(btn);
     });
+  }
 
-    // Settings modal key status
-    const keyList = el("provider-keys-status");
-    keyList.innerHTML = Object.values(providers)
+  function renderKeyStatus() {
+    if (!state.config) return;
+    el("provider-keys-status").innerHTML = Object.values(state.config.providers)
       .map(
         (p) =>
-          `<div class="key-status-row"><span>${escapeHtml(p.label)} key loaded</span><span>${p.available ? "yes" : "no"}</span></div>`
+          `<div class="key-status-row"><span>${escapeHtml(p.label)} ${t("key_loaded")}</span><span>${p.available ? t("yes") : t("no")}</span></div>`
       )
       .join("");
-
-    el("setting-temp").value = state.settings.temperature;
-    el("setting-temp-val").textContent = String(state.settings.temperature);
-    el("setting-tts").checked = state.settings.ttsEnabled;
-    el("setting-autoplay").checked = state.settings.ttsAutoPlay;
-    el("setting-lang").value = state.settings.ttsLang;
   }
 
   // ---------------- Auth & Persistence ----------------
   async function refreshAuthAndData() {
     try {
-      const me = await (await fetch("/api/auth/me")).json();
+      const me = await (await apiFetch("/api/auth/me")).json();
       state.user = me.authenticated ? me.user : null;
+      if (me.authenticated && me.settings) {
+        Object.assign(state.settings, me.settings);
+        applyTheme(state.settings.theme, false);
+        syncSettingsInputs();
+        populateControls();
+      }
     } catch {
       state.user = null;
     }
+
     updateProfileUI();
+    el("account-logged-out-note").classList.toggle("hidden", Boolean(state.user));
+    el("account-logged-in-controls").classList.toggle("hidden", !state.user);
 
     if (state.user) {
-      const [chatsRes, projRes] = await Promise.all([fetch("/api/chats"), fetch("/api/projects")]);
+      checkGuestImportPrompt();
+      const [chatsRes, projRes] = await Promise.all([apiFetch("/api/chats"), apiFetch("/api/projects")]);
       state.chats = chatsRes.ok ? await chatsRes.json() : [];
       state.projects = projRes.ok ? await projRes.json() : [];
     } else {
       state.projects = [];
+      el("import-banner").classList.add("hidden");
       try {
         state.chats = JSON.parse(localStorage.getItem(GUEST_CHATS_KEY) || "[]");
       } catch {
@@ -254,28 +347,54 @@
       }
     }
 
-    if (!state.chats.length) {
-      await createNewChat(false);
-    } else {
-      state.activeChatId = state.chats[0].id;
-    }
+    if (!state.chats.length) await createNewChat(false);
+    else state.activeChatId = state.chats[0].id;
+
     renderSidebar();
     renderActiveChat();
   }
 
+  function checkGuestImportPrompt() {
+    try {
+      const guestChats = JSON.parse(localStorage.getItem(GUEST_CHATS_KEY) || "[]").filter(
+        (c) => (c.messages || []).length > 0
+      );
+      if (guestChats.length > 0) {
+        el("import-banner-text").textContent = t("import_guest_prompt", { n: guestChats.length });
+        el("import-banner").classList.remove("hidden");
+      } else {
+        el("import-banner").classList.add("hidden");
+      }
+    } catch {
+      el("import-banner").classList.add("hidden");
+    }
+  }
+
   function updateProfileUI() {
     const avatar = el("profile-avatar");
-    const label = el("profile-label");
-    const signoutBtn = el("profile-signout");
+    const img = el("profile-img");
+    const nameEl = el("profile-name");
+    const emailEl = el("profile-email");
+
     if (state.user) {
-      avatar.textContent = (state.user.name || state.user.email || "U")[0].toUpperCase();
-      avatar.classList.remove("hidden");
-      label.textContent = state.user.name || state.user.email;
-      signoutBtn.classList.remove("hidden");
+      el("acct-email-header").textContent = state.user.email;
+      nameEl.textContent = state.user.name || state.user.email;
+      emailEl.textContent = state.user.email;
+      emailEl.classList.remove("hidden");
+      if (state.user.picture) {
+        img.src = state.user.picture;
+        img.classList.remove("hidden");
+        avatar.classList.add("hidden");
+      } else {
+        avatar.textContent = (state.user.name || state.user.email || "U")[0].toUpperCase();
+        avatar.classList.remove("hidden");
+        img.classList.add("hidden");
+      }
     } else {
       avatar.classList.add("hidden");
-      label.textContent = "Sign in";
-      signoutBtn.classList.add("hidden");
+      img.classList.add("hidden");
+      emailEl.classList.add("hidden");
+      nameEl.textContent = t("sign_in");
     }
   }
 
@@ -283,7 +402,9 @@
     if (!state.user) {
       const stripped = state.chats.map((c) => ({
         ...c,
+        updated_at: c.updated_at || new Date().toISOString(),
         messages: c.messages.map((m) => ({
+          id: m.id,
           role: m.role,
           content: m.content,
           has_image: Boolean(m.has_image || m.image_b64),
@@ -301,14 +422,15 @@
   async function createNewChat(render = true) {
     const newChat = {
       id: "chat_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
-      title: "New chat",
+      title: t("new_chat"),
       pinned: false,
-      focus: state.settings.focus,
+      focus: state.settings.default_focus,
       project_id: state.activeProjectId,
+      updated_at: new Date().toISOString(),
       messages: [],
     };
     if (state.user) {
-      const res = await fetch("/api/chats", {
+      const res = await apiFetch("/api/chats", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(newChat),
@@ -330,23 +452,17 @@
     }
   }
 
-  // ---------------- Sidebar Rendering ----------------
+  // ---------------- Sidebar ----------------
   function renderSidebar() {
-    const q = state.searchQuery.trim().toLowerCase();
-    const filtered = state.chats.filter((c) => (c.title || "New chat").toLowerCase().includes(q));
-    const pinned = filtered.filter((c) => c.pinned);
-    const recents = filtered.filter((c) => !c.pinned);
+    const pinned = state.chats.filter((c) => c.pinned);
+    const recents = state.chats.filter((c) => !c.pinned);
 
-    const pinnedSec = el("pinned-section");
-    const pinnedList = el("pinned-list");
-    const recentsList = el("recents-list");
+    el("pinned-section").classList.toggle("hidden", pinned.length === 0);
+    el("pinned-list").innerHTML = "";
+    el("recents-list").innerHTML = "";
 
-    pinnedSec.classList.toggle("hidden", pinned.length === 0);
-    pinnedList.innerHTML = "";
-    recentsList.innerHTML = "";
-
-    pinned.forEach((c) => pinnedList.appendChild(buildChatItem(c)));
-    recents.forEach((c) => recentsList.appendChild(buildChatItem(c)));
+    pinned.forEach((c) => el("pinned-list").appendChild(buildChatItem(c)));
+    recents.forEach((c) => el("recents-list").appendChild(buildChatItem(c)));
 
     const projList = el("projects-list");
     projList.innerHTML = "";
@@ -370,7 +486,7 @@
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "chat-item-btn";
-    btn.textContent = chat.title || "New chat";
+    btn.textContent = chat.title || t("new_chat");
     btn.addEventListener("click", () => {
       state.activeChatId = chat.id;
       renderSidebar();
@@ -388,14 +504,13 @@
       openChatContextMenu(chat, moreBtn);
     });
 
-    row.appendChild(btn);
-    row.appendChild(moreBtn);
+    row.append(btn, moreBtn);
     return row;
   }
 
   function openChatContextMenu(chat, anchor) {
     state.ctxTargetChatId = chat.id;
-    el("ctx-pin").textContent = chat.pinned ? "Unpin" : "Pin";
+    el("ctx-pin").textContent = chat.pinned ? t("unpin") : t("pin");
     const menu = el("chat-ctx-menu");
     const rect = anchor.getBoundingClientRect();
     menu.style.top = `${Math.min(rect.bottom + 4, window.innerHeight - 160)}px`;
@@ -404,7 +519,7 @@
   }
 
   // ---------------- Chat Rendering ----------------
-  function renderActiveChat() {
+  function renderActiveChat(highlightMsgId = null) {
     const chat = getActiveChat();
     const list = el("messages-list");
     const empty = el("empty-state");
@@ -414,14 +529,25 @@
       return;
     }
     empty.classList.add("hidden");
-    chat.messages.forEach((m, idx) => appendMessageNode(m, idx));
-    scrollToBottom();
+    let targetNode = null;
+    chat.messages.forEach((m, idx) => {
+      const node = appendMessageNode(m, idx);
+      if (highlightMsgId && m.id === highlightMsgId) targetNode = node;
+    });
+    if (targetNode) {
+      targetNode.scrollIntoView({ behavior: "smooth", block: "center" });
+      targetNode.classList.add("msg-highlight");
+      setTimeout(() => targetNode.classList.remove("msg-highlight"), 1500);
+    } else {
+      scrollToBottom();
+    }
   }
 
   function appendMessageNode(msg, msgIndex) {
     const list = el("messages-list");
     const row = document.createElement("div");
     row.className = `msg-row ${msg.role === "user" ? "user" : "assistant"}`;
+    if (msg.id) row.dataset.msgId = String(msg.id);
 
     if (msg.role === "user") {
       const chip = document.createElement("div");
@@ -445,12 +571,10 @@
 
       const actions = document.createElement("div");
       actions.className = "msg-actions";
-
-      const copyBtn = makeActionBtn("Copy", ICONS.copy, () => copyWithFeedback(msg.content || "", copyBtn));
-      const listenBtn = makeActionBtn("Listen", ICONS.listen, () => playTTS(msg.content || ""));
-      const regenBtn = makeActionBtn("Regenerate", ICONS.regen, () => regenerateAt(msgIndex));
-      const shareBtn = makeActionBtn("Share", ICONS.share, () => shareActiveChat());
-
+      const copyBtn = makeActionBtn(t("copy"), ICONS.copy, () => copyWithFeedback(msg.content || "", copyBtn));
+      const listenBtn = makeActionBtn(t("listen"), ICONS.listen, () => playTTS(msg.content || ""));
+      const regenBtn = makeActionBtn(t("regenerate"), ICONS.regen, () => regenerateAt(msgIndex));
+      const shareBtn = makeActionBtn(t("share"), ICONS.share, () => shareActiveChat());
       actions.append(copyBtn, listenBtn, regenBtn, shareBtn);
       row.appendChild(actions);
       row._prose = prose;
@@ -471,7 +595,7 @@
     return btn;
   }
 
-  // ---------------- Send & SSE Streaming ----------------
+  // ---------------- Send & SSE ----------------
   async function handleSend(override = null) {
     if (state.streaming) return;
     const promptInput = el("prompt-input");
@@ -482,13 +606,13 @@
 
     if (!prompt && !imgItems.length && !fileItems.length && !audioItem) return;
 
-    const pinfo = state.config?.providers?.[state.settings.provider];
+    const pinfo = state.config?.providers?.[state.settings.default_provider];
     if (!pinfo?.available) {
-      showError("Add an API key for the selected provider in .env.");
+      showError(`${pinfo?.label || "Provider"} key missing.`);
       return;
     }
     if (imgItems.length && !pinfo.capabilities?.vision) {
-      showError("Selected model does not support image attachments.");
+      showError(t("err_no_vision"));
       return;
     }
 
@@ -507,11 +631,12 @@
       firstImageB64 = dataUrl.split(",")[1];
     }
 
-    const displayPrompt = prompt || (audioItem ? "[Voice prompt]" : "[Attachment]");
+    const displayPrompt = prompt || (audioItem ? "[Voice]" : "[Attachment]");
     const priorHistory = chat.messages.slice();
 
     if (!override?.isRegenerate) {
       const userMsg = {
+        id: Date.now(),
         role: "user",
         content: displayPrompt,
         has_image: Boolean(imgItems.length),
@@ -519,10 +644,11 @@
         thumbUrl: firstThumbUrl,
       };
       chat.messages.push(userMsg);
-      if (chat.title === "New chat") {
+      chat.updated_at = new Date().toISOString();
+      if (!chat.title || chat.title === "New chat" || chat.title === t("new_chat")) {
         chat.title = displayPrompt.slice(0, 40);
         if (state.user) {
-          fetch(`/api/chats/${chat.id}`, {
+          apiFetch(`/api/chats/${chat.id}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ title: chat.title }),
@@ -531,10 +657,12 @@
         renderSidebar();
       }
       if (state.user) {
-        fetch(`/api/chats/${chat.id}/messages`, {
+        apiFetch(`/api/chats/${chat.id}/messages`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ role: "user", content: displayPrompt, has_image: Boolean(imgItems.length) }),
+        }).then(async (r) => {
+          if (r.ok) userMsg.id = (await r.json()).id;
         });
       }
       el("empty-state").classList.add("hidden");
@@ -544,7 +672,7 @@
       clearAllAttachments();
     }
 
-    const assistantMsg = { role: "model", content: "", incomplete: true };
+    const assistantMsg = { id: Date.now() + 1, role: "model", content: "", incomplete: true };
     chat.messages.push(assistantMsg);
     const assistantRow = appendMessageNode(assistantMsg, chat.messages.length - 1);
     scrollToBottom();
@@ -554,10 +682,11 @@
 
     const form = new FormData();
     form.append("prompt", prompt);
-    form.append("focus", state.settings.focus);
-    form.append("provider", state.settings.provider);
-    form.append("model", state.settings.model);
+    form.append("focus", state.settings.default_focus);
+    form.append("provider", state.settings.default_provider);
+    form.append("model", state.settings.default_model);
     form.append("temperature", String(state.settings.temperature));
+    form.append("reply_lang", state.settings.reply_lang);
     form.append("history_json", JSON.stringify(priorHistory.map((m) => ({
       role: m.role,
       content: m.content,
@@ -572,10 +701,10 @@
 
     let sawDone = false;
     try {
-      const res = await fetch("/api/chat", { method: "POST", body: form });
+      const res = await apiFetch("/api/chat", { method: "POST", body: form });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.message || "Request failed.");
+        throw new Error(err.message || t("err_network"));
       }
 
       const reader = res.body.getReader();
@@ -597,40 +726,38 @@
             renderMarkdown(assistantRow._prose, assistantMsg.content, true);
             scrollToBottom();
           } else if (parsed.event === "error") {
-            throw new Error(parsed.data.message || "Stream error.");
+            throw new Error(parsed.data.message || t("err_network"));
           } else if (parsed.event === "done") {
             sawDone = true;
           }
         }
       }
 
-      if (!sawDone) {
-        throw new Error("Stream ended unexpectedly.");
-      }
+      if (!sawDone) throw new Error(t("err_network"));
 
       assistantMsg.incomplete = false;
       renderMarkdown(assistantRow._prose, assistantMsg.content, false);
       if (state.user) {
-        fetch(`/api/chats/${chat.id}/messages`, {
+        apiFetch(`/api/chats/${chat.id}/messages`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ role: "model", content: assistantMsg.content, has_image: false }),
+        }).then(async (r) => {
+          if (r.ok) assistantMsg.id = (await r.json()).id;
         });
       }
       saveGuestChats();
 
       const shouldAutoTts =
-        state.settings.ttsEnabled && (state.settings.ttsAutoPlay || state.settings.focus === "Tutor");
-      if (shouldAutoTts && assistantMsg.content) {
-        playTTS(assistantMsg.content);
-      }
+        state.settings.tts_enabled && (state.settings.tts_autoplay || state.settings.default_focus === "Tutor");
+      if (shouldAutoTts && assistantMsg.content) playTTS(assistantMsg.content);
     } catch (err) {
       assistantMsg.incomplete = true;
       if (!assistantMsg.content) {
         chat.messages.pop();
         assistantRow.remove();
       }
-      showError(err.message || "Network error.", true);
+      showError(err.message || t("err_network"), true);
     } finally {
       state.streaming = false;
       el("send-btn").disabled = false;
@@ -669,12 +796,151 @@
     }
   }
 
+  // ---------------- Search Modal (FTS5 / Guest) ----------------
+  let searchDebounce = null;
+  function openSearchModal() {
+    el("search-modal").classList.remove("hidden");
+    const inp = el("search-modal-input");
+    inp.value = "";
+    inp.focus();
+    runSearch("");
+  }
+
+  function scheduleSearch() {
+    clearTimeout(searchDebounce);
+    searchDebounce = setTimeout(() => runSearch(el("search-modal-input").value), 200);
+  }
+
+  async function runSearch(query) {
+    const q = query.trim();
+    let results = [];
+    if (state.user) {
+      if (q.length === 1) {
+        renderSearchResults([]);
+        return;
+      }
+      const res = await apiFetch(`/api/search?q=${encodeURIComponent(q)}`);
+      if (res.ok) results = await res.json();
+    } else {
+      results = searchGuestChats(q);
+    }
+    state.searchResults = results;
+    state.searchSelectedIdx = 0;
+    renderSearchResults(results);
+  }
+
+  function searchGuestChats(q) {
+    if (!q) {
+      return state.chats.slice(0, 5).map((c) => ({
+        chat_id: c.id,
+        message_id: null,
+        title: c.title,
+        snippet: "",
+        updated_at: c.updated_at || new Date().toISOString(),
+      }));
+    }
+    if (q.length < 2) return [];
+    const low = q.toLowerCase();
+    const out = [];
+    for (const c of state.chats) {
+      let matched = false;
+      for (const m of c.messages || []) {
+        const idx = (m.content || "").toLowerCase().indexOf(low);
+        if (idx !== -1) {
+          const start = Math.max(0, idx - 24);
+          const raw = m.content.slice(start, idx + q.length + 40);
+          const escaped = escapeHtml(raw).replace(
+            new RegExp(`(${escapeRegex(q)})`, "ig"),
+            "<mark>$1</mark>"
+          );
+          out.push({
+            chat_id: c.id,
+            message_id: m.id,
+            title: c.title,
+            snippet: escaped,
+            updated_at: c.updated_at || new Date().toISOString(),
+          });
+          matched = true;
+          break;
+        }
+      }
+      if (!matched && (c.title || "").toLowerCase().includes(low)) {
+        out.push({
+          chat_id: c.id,
+          message_id: null,
+          title: c.title,
+          snippet: "",
+          updated_at: c.updated_at || new Date().toISOString(),
+        });
+      }
+      if (out.length >= 20) break;
+    }
+    return out;
+  }
+
+  function groupLabelForDate(isoStr) {
+    const d = isoStr ? new Date(isoStr) : new Date();
+    const now = new Date();
+    const diffDays = Math.floor((new Date(now.toDateString()) - new Date(d.toDateString())) / 86400000);
+    if (diffDays <= 0) return t("group_today");
+    if (diffDays === 1) return t("group_yesterday");
+    if (diffDays <= 7) return t("group_prev_7");
+    return t("group_older");
+  }
+
+  function renderSearchResults(results) {
+    const box = el("search-results");
+    box.innerHTML = "";
+    if (!results.length) {
+      box.innerHTML = `<div class="muted-label" style="padding:12px;">${escapeHtml(t("search_empty"))}</div>`;
+      return;
+    }
+
+    let lastGroup = "";
+    results.forEach((r, idx) => {
+      const grp = groupLabelForDate(r.updated_at);
+      if (grp !== lastGroup) {
+        lastGroup = grp;
+        const gEl = document.createElement("div");
+        gEl.className = "search-group-label";
+        gEl.textContent = grp;
+        box.appendChild(gEl);
+      }
+
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "search-result-item" + (idx === state.searchSelectedIdx ? " selected" : "");
+      item.dataset.idx = String(idx);
+
+      const top = document.createElement("div");
+      top.className = "search-result-top";
+      top.innerHTML = `<span>${escapeHtml(r.title)}</span><span class="search-result-date">${escapeHtml(grp)}</span>`;
+      item.appendChild(top);
+
+      if (r.snippet) {
+        const snip = document.createElement("div");
+        snip.className = "search-result-snip";
+        snip.innerHTML = window.DOMPurify ? window.DOMPurify.sanitize(r.snippet, { ALLOWED_TAGS: ["mark"] }) : r.snippet;
+        item.appendChild(snip);
+      }
+
+      item.addEventListener("click", () => openSearchResult(r));
+      box.appendChild(item);
+    });
+  }
+
+  function openSearchResult(r) {
+    el("search-modal").classList.add("hidden");
+    state.activeChatId = r.chat_id;
+    renderSidebar();
+    renderActiveChat(r.message_id);
+  }
+
   // ---------------- Attachments & Image Drawer ----------------
   function addFiles(fileList) {
     const maxCount = state.config?.max_attachments || 5;
     const maxBytes = state.config?.max_file_bytes || 10 * 1024 * 1024;
-    const currentCount =
-      state.attachments.images.length + state.attachments.files.length + (state.attachments.audio ? 1 : 0);
+    const currentCount = state.attachments.images.length + state.attachments.files.length + (state.attachments.audio ? 1 : 0);
 
     for (const file of fileList) {
       if (currentCount + 1 > maxCount) {
@@ -682,13 +948,13 @@
         break;
       }
       if (file.size > maxBytes) {
-        showError(`${file.name} exceeds the 10 MB limit.`);
+        showError(`${file.name} exceeds 10 MB.`);
         continue;
       }
       if (file.type.startsWith("image/")) {
-        const pinfo = state.config?.providers?.[state.settings.provider];
+        const pinfo = state.config?.providers?.[state.settings.default_provider];
         if (pinfo && !pinfo.capabilities?.vision) {
-          showError("Selected model does not support images.");
+          showError(t("err_no_vision"));
           continue;
         }
         const item = {
@@ -701,15 +967,11 @@
           edge: false,
           brightness: 1.0,
           contrast: 1.0,
-          metadata: null,
         };
         state.attachments.images.push(item);
         openImageDrawer(item.id);
       } else {
-        state.attachments.files.push({
-          id: "file_" + Date.now() + "_" + Math.random().toString(36).slice(2, 5),
-          file,
-        });
+        state.attachments.files.push({ id: "file_" + Date.now() + "_" + Math.random().toString(36).slice(2, 5), file });
       }
     }
     renderAttachmentBar();
@@ -827,77 +1089,58 @@
     form.append("brightness", String(item.brightness));
     form.append("contrast", String(item.contrast));
     try {
-      const res = await fetch("/api/preview", { method: "POST", body: form });
+      const res = await apiFetch("/api/preview", { method: "POST", body: form });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || "Preview failed.");
       item.processedUrl = data.preview_data_url;
       item.processedBlob = await (await fetch(data.preview_data_url)).blob();
-      item.metadata = data.metadata;
       el("drawer-preview-img").src = data.preview_data_url;
       el("image-meta-grid").innerHTML = `
-        <div><div>Dimensions</div><div>${escapeHtml(data.metadata.dimensions)}</div></div>
-        <div><div>Aspect ratio</div><div>${escapeHtml(data.metadata.aspect_ratio)}</div></div>
-        <div><div>Color mode</div><div>${escapeHtml(data.metadata.mode)}</div></div>
-        <div><div>Resolution</div><div>${escapeHtml(data.metadata.megapixels)}</div></div>
+        <div><div>${escapeHtml(t("dimensions"))}</div><div>${escapeHtml(data.metadata.dimensions)}</div></div>
+        <div><div>${escapeHtml(t("aspect_ratio"))}</div><div>${escapeHtml(data.metadata.aspect_ratio)}</div></div>
+        <div><div>${escapeHtml(t("color_mode"))}</div><div>${escapeHtml(data.metadata.mode)}</div></div>
+        <div><div>${escapeHtml(t("resolution"))}</div><div>${escapeHtml(data.metadata.megapixels)}</div></div>
       `;
       renderAttachmentBar();
     } catch (err) {
-      showError(err.message || "Could not process image.");
+      showError(err.message);
     }
   }
 
   // ---------------- Voice Recording (16-bit PCM WAV) ----------------
   async function toggleRecording() {
-    if (state.recording.active) {
-      stopRecording(false);
-    } else {
-      await startRecording();
-    }
+    if (state.recording.active) stopRecording(false);
+    else await startRecording();
   }
 
   async function startRecording() {
     if (!navigator.mediaDevices?.getUserMedia) {
-      showError("Microphone recording is not supported in this browser.");
+      showError(t("err_mic_denied"));
       return;
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorder = new MediaRecorder(stream);
-      state.recording.stream = stream;
-      state.recording.recorder = recorder;
-      state.recording.chunks = [];
-      state.recording.active = true;
-      state.recording.cancelled = false;
-      state.recording.startedAt = Date.now();
-
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) state.recording.chunks.push(e.data);
-      };
+      state.recording = { ...state.recording, stream, recorder, chunks: [], active: true, cancelled: false, startedAt: Date.now() };
+      recorder.ondataavailable = (e) => { if (e.data.size > 0) state.recording.chunks.push(e.data); };
       recorder.onstop = async () => {
         const dur = Math.max(1, Math.round((Date.now() - state.recording.startedAt) / 1000));
         const cancelled = state.recording.cancelled;
         cleanupRecording();
         if (cancelled) return;
-        try {
-          const raw = new Blob(state.recording.chunks, { type: recorder.mimeType || "audio/webm" });
-          const wav = await encodeWav16(raw);
-          state.attachments.audio = { blob: wav, durationSec: dur };
-          renderAttachmentBar();
-        } catch {
-          showError("Could not process recorded audio.");
-        }
+        const raw = new Blob(state.recording.chunks, { type: recorder.mimeType || "audio/webm" });
+        state.attachments.audio = { blob: await encodeWav16(raw), durationSec: dur };
+        renderAttachmentBar();
       };
-
       recorder.start();
       el("prompt-input").classList.add("hidden");
       el("recording-bar").classList.remove("hidden");
       state.recording.timerId = setInterval(() => {
-        const secs = Math.floor((Date.now() - state.recording.startedAt) / 1000);
-        el("rec-timer").textContent = formatDuration(secs);
+        el("rec-timer").textContent = formatDuration(Math.floor((Date.now() - state.recording.startedAt) / 1000));
       }, 250);
       drawWaveform(stream);
     } catch {
-      showError("Microphone permission denied.");
+      showError(t("err_mic_denied"));
     }
   }
 
@@ -906,7 +1149,7 @@
     state.recording.cancelled = cancel;
     state.recording.active = false;
     state.recording.recorder?.stop();
-    state.recording.stream?.getTracks().forEach((t) => t.stop());
+    state.recording.stream?.getTracks().forEach((x) => x.stop());
   }
 
   function cleanupRecording() {
@@ -929,7 +1172,6 @@
     const data = new Uint8Array(analyser.frequencyBinCount);
     const canvas = el("rec-waveform");
     const c2d = canvas.getContext("2d");
-
     const tick = () => {
       if (!state.recording.active) return;
       state.recording.animId = requestAnimationFrame(tick);
@@ -951,7 +1193,6 @@
     const ctx = new AudioCtx();
     const audioBuf = await ctx.decodeAudioData(await blob.arrayBuffer());
     await ctx.close();
-
     const samples = audioBuf.getChannelData(0);
     const sr = audioBuf.sampleRate;
     const buf = new ArrayBuffer(44 + samples.length * 2);
@@ -987,29 +1228,30 @@
       state.audioPlayer = null;
     }
     try {
-      const res = await fetch("/api/tts", {
+      const res = await apiFetch("/api/tts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, lang: state.settings.ttsLang }),
+        body: JSON.stringify({
+          text,
+          lang: state.settings.reply_lang === "auto" ? "auto" : state.settings.reply_lang,
+          reply_lang: state.settings.reply_lang,
+        }),
       });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.message || "TTS failed.");
-      }
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || "TTS failed.");
       const url = URL.createObjectURL(await res.blob());
       const audio = new Audio(url);
       state.audioPlayer = audio;
       audio.onended = () => URL.revokeObjectURL(url);
       await audio.play();
     } catch (err) {
-      showError(err.message || "Voice playback failed.");
+      showError(err.message);
     }
   }
 
   // ---------------- Webcam ----------------
   async function openWebcam() {
     if (!navigator.mediaDevices?.getUserMedia) {
-      showError("Webcam is not supported in this browser.");
+      showError(t("err_webcam_denied"));
       return;
     }
     try {
@@ -1017,12 +1259,12 @@
       el("webcam-video").srcObject = state.webcamStream;
       el("webcam-modal").classList.remove("hidden");
     } catch {
-      showError("Webcam permission denied.");
+      showError(t("err_webcam_denied"));
     }
   }
 
   function closeWebcam() {
-    state.webcamStream?.getTracks().forEach((t) => t.stop());
+    state.webcamStream?.getTracks().forEach((x) => x.stop());
     state.webcamStream = null;
     el("webcam-video").srcObject = null;
     el("webcam-modal").classList.add("hidden");
@@ -1034,14 +1276,42 @@
     canvas.width = vid.videoWidth || 640;
     canvas.height = vid.videoHeight || 480;
     canvas.getContext("2d").drawImage(vid, 0, 0, canvas.width, canvas.height);
-    canvas.toBlob(
-      (blob) => {
-        if (blob) addFiles([new File([blob], "photo.jpg", { type: "image/jpeg" })]);
-        closeWebcam();
-      },
-      "image/jpeg",
-      0.92
-    );
+    canvas.toBlob((blob) => {
+      if (blob) addFiles([new File([blob], "photo.jpg", { type: "image/jpeg" })]);
+      closeWebcam();
+    }, "image/jpeg", 0.92);
+  }
+
+  // ---------------- Help & Shortcuts ----------------
+  function renderHelpFaq(filter = "") {
+    const list = el("help-faq-list");
+    list.innerHTML = "";
+    const low = filter.trim().toLowerCase();
+    for (let i = 1; i <= 8; i++) {
+      const q = t(`faq_${i}_q`);
+      const a = t(`faq_${i}_a`);
+      if (low && !q.toLowerCase().includes(low) && !a.toLowerCase().includes(low)) continue;
+      const det = document.createElement("details");
+      det.className = "faq-item";
+      det.innerHTML = `<summary>${escapeHtml(q)}</summary><p>${escapeHtml(a)}</p>`;
+      list.appendChild(det);
+    }
+  }
+
+  function renderShortcutsGrid() {
+    const items = [
+      ["sc_send", "Enter"],
+      ["sc_newline", "Shift + Enter"],
+      ["sc_search", "Ctrl + K"],
+      ["sc_focus_composer", "/"],
+      ["sc_sidebar", "Ctrl + B"],
+      ["sc_mic", "Ctrl + Shift + M"],
+      ["sc_shortcuts", "?"],
+      ["sc_esc", "Esc"],
+    ];
+    el("shortcuts-grid").innerHTML = items
+      .map(([k, keys]) => `<div>${escapeHtml(t(k))}</div><div><span class="kbd">${escapeHtml(keys)}</span></div>`)
+      .join("");
   }
 
   // ---------------- Projects & Share ----------------
@@ -1049,52 +1319,43 @@
     state.activeProjectId = projectId;
     const proj = state.projects.find((p) => p.id === projectId);
     if (proj) {
-      el("project-banner-name").textContent = `Project: ${proj.name}`;
+      el("project-banner-name").textContent = proj.name;
       el("project-banner").classList.remove("hidden");
     }
     renderSidebar();
   }
 
   function openProjectModal(project = null) {
-    if (!state.user) {
-      openAuthModal();
-      return;
-    }
+    if (!state.user) return openAuthModal();
     state.editingProjectId = project ? project.id : null;
-    el("project-modal-title").textContent = project ? "Edit project" : "New project";
+    el("project-modal-title").textContent = project ? project.name : t("new_project");
     el("project-name-input").value = project ? project.name : "";
     el("project-inst-input").value = project ? project.instructions || "" : "";
     el("project-delete-btn").classList.toggle("hidden", !project);
     el("project-files-section").classList.toggle("hidden", !project);
-    if (project) renderProjectFiles(project);
+    if (project) {
+      el("project-files-list").innerHTML =
+        (project.files || []).map((f) => `<div>${escapeHtml(f.filename)}</div>`).join("") || "-";
+    }
     el("project-modal").classList.remove("hidden");
-  }
-
-  function renderProjectFiles(project) {
-    const list = el("project-files-list");
-    list.innerHTML = (project.files || []).map((f) => `<div>${escapeHtml(f.filename)}</div>`).join("") || "No files";
   }
 
   async function shareActiveChat(targetChatId = null) {
     const chat = targetChatId ? state.chats.find((c) => c.id === targetChatId) : getActiveChat();
     if (!chat || !chat.messages.length) {
-      showError("Nothing to share in this chat.");
+      showError(t("err_no_share"));
       return;
     }
-    try {
-      const res = await fetch("/api/share", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chat_id: chat.id, title: chat.title, messages: chat.messages }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || "Could not create share link.");
-      state.activeShareId = data.id;
-      el("share-url-input").value = `${window.location.origin}${data.url}`;
-      el("share-modal").classList.remove("hidden");
-    } catch (err) {
-      showError(err.message || "Share failed.");
-    }
+    const res = await apiFetch("/api/share", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chat.id, title: chat.title, messages: chat.messages }),
+    });
+    const data = await res.json();
+    if (!res.ok) return showError(data.message || t("err_network"));
+    state.activeShareId = data.id;
+    el("share-url-input").value = `${window.location.origin}${data.url}`;
+    el("share-modal").classList.remove("hidden");
   }
 
   // ---------------- Auth Modal ----------------
@@ -1107,10 +1368,10 @@
   }
 
   function updateAuthModalMode() {
-    el("auth-modal-title").textContent = isSignupMode ? "Create account" : "Sign in";
+    el("auth-modal-title").textContent = isSignupMode ? t("create_account") : t("sign_in");
     el("auth-name-wrap").classList.toggle("hidden", !isSignupMode);
-    el("auth-submit-btn").textContent = isSignupMode ? "Create account" : "Sign in";
-    el("auth-switch-btn").textContent = isSignupMode ? "Already have an account?" : "Create an account";
+    el("auth-submit-btn").textContent = isSignupMode ? t("create_account") : t("sign_in");
+    el("auth-switch-btn").textContent = isSignupMode ? t("already_account") : t("switch_to_signup");
   }
 
   // ---------------- Helpers ----------------
@@ -1146,9 +1407,7 @@
   }
 
   function formatDuration(secs) {
-    const m = String(Math.floor(secs / 60)).padStart(2, "0");
-    const s = String(secs % 60).padStart(2, "0");
-    return `${m}:${s}`;
+    return `${String(Math.floor(secs / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}`;
   }
 
   function blobToDataUrl(blob) {
@@ -1163,6 +1422,10 @@
     return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
+  function escapeRegex(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
   function exportChat(format) {
     const chat = getActiveChat();
     if (!chat) return;
@@ -1172,7 +1435,7 @@
       mime = "application/json";
       ext = "json";
     } else {
-      content = `# ${chat.title}\n\n` + chat.messages.map((m) => `## ${m.role === "user" ? "User" : state.config?.app_name || "Assistant"}\n\n${m.content}\n`).join("\n---\n\n");
+      content = `# ${chat.title}\n\n` + chat.messages.map((m) => `## ${m.role === "user" ? "User" : state.config?.app_name}\n\n${m.content}\n`).join("\n---\n\n");
       mime = "text/markdown";
       ext = "md";
     }
@@ -1184,30 +1447,49 @@
     URL.revokeObjectURL(url);
   }
 
+  function closeAllModals() {
+    ["settings-modal", "auth-modal", "project-modal", "share-modal", "search-modal", "help-modal", "shortcuts-modal", "about-modal", "image-drawer"].forEach(
+      (id) => el(id).classList.add("hidden")
+    );
+    el("account-menu").classList.add("hidden");
+    closeWebcam();
+  }
+
   // ---------------- Event Bindings ----------------
   function bindEvents() {
     el("sidebar-toggle").addEventListener("click", toggleSidebar);
     el("sidebar-backdrop").addEventListener("click", closeSidebar);
     el("new-chat-btn").addEventListener("click", () => createNewChat(true));
-    el("search-chats").addEventListener("input", (e) => {
-      state.searchQuery = e.target.value;
-      renderSidebar();
+    el("search-open-btn").addEventListener("click", openSearchModal);
+    el("search-close").addEventListener("click", () => el("search-modal").classList.add("hidden"));
+    el("search-modal-input").addEventListener("input", scheduleSearch);
+    el("search-modal-input").addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        state.searchSelectedIdx = Math.min(state.searchSelectedIdx + 1, Math.max(0, state.searchResults.length - 1));
+        renderSearchResults(state.searchResults);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        state.searchSelectedIdx = Math.max(0, state.searchSelectedIdx - 1);
+        renderSearchResults(state.searchResults);
+      } else if (e.key === "Enter" && state.searchResults[state.searchSelectedIdx]) {
+        e.preventDefault();
+        openSearchResult(state.searchResults[state.searchSelectedIdx]);
+      }
     });
 
     el("theme-toggle").addEventListener("click", () => {
-      applyTheme(state.settings.theme === "dark" ? "light" : "dark");
+      const next = resolveTheme(state.settings.theme) === "dark" ? "light" : "dark";
+      applyTheme(next);
     });
 
     el("model-select").addEventListener("change", (e) => {
       const [p, m] = e.target.value.split("::");
-      state.settings.provider = p;
-      state.settings.model = m;
-      saveSettings();
+      persistSettings({ default_provider: p, default_model: m });
     });
 
     el("focus-select").addEventListener("change", (e) => {
-      state.settings.focus = e.target.value;
-      saveSettings();
+      persistSettings({ default_focus: e.target.value });
     });
 
     const promptInput = el("prompt-input");
@@ -1267,38 +1549,36 @@
       el("val-contrast").textContent = "1.0";
       scheduleImagePreview();
     });
-    const showOrig = () => {
-      const it = state.attachments.images.find((x) => x.id === state.activeImageId);
-      if (it) el("drawer-preview-img").src = it.url;
-    };
-    const showProc = () => {
-      const it = state.attachments.images.find((x) => x.id === state.activeImageId);
-      if (it) el("drawer-preview-img").src = it.processedUrl || it.url;
-    };
+    const showOrig = () => { const it = state.attachments.images.find((x) => x.id === state.activeImageId); if (it) el("drawer-preview-img").src = it.url; };
+    const showProc = () => { const it = state.attachments.images.find((x) => x.id === state.activeImageId); if (it) el("drawer-preview-img").src = it.processedUrl || it.url; };
     el("compare-btn").addEventListener("pointerdown", showOrig);
     el("compare-btn").addEventListener("pointerup", showProc);
     el("compare-btn").addEventListener("pointerleave", showProc);
 
-    // Settings
+    // Settings modal & tabs
     el("settings-open").addEventListener("click", () => el("settings-modal").classList.remove("hidden"));
     el("settings-close").addEventListener("click", () => el("settings-modal").classList.add("hidden"));
+    el("stab-general").addEventListener("click", () => {
+      el("stab-general").classList.add("active");
+      el("stab-account").classList.remove("active");
+      el("spane-general").classList.remove("hidden");
+      el("spane-account").classList.add("hidden");
+    });
+    el("stab-account").addEventListener("click", () => {
+      el("stab-account").classList.add("active");
+      el("stab-general").classList.remove("active");
+      el("spane-account").classList.remove("hidden");
+      el("spane-general").classList.add("hidden");
+    });
+
+    el("setting-ui-lang").addEventListener("change", (e) => setUiLanguage(e.target.value));
+    el("setting-reply-lang").addEventListener("change", (e) => persistSettings({ reply_lang: e.target.value }));
     el("setting-temp").addEventListener("input", (e) => {
-      state.settings.temperature = parseFloat(e.target.value);
       el("setting-temp-val").textContent = e.target.value;
-      saveSettings();
+      persistSettings({ temperature: parseFloat(e.target.value) });
     });
-    el("setting-tts").addEventListener("change", (e) => {
-      state.settings.ttsEnabled = e.target.checked;
-      saveSettings();
-    });
-    el("setting-autoplay").addEventListener("change", (e) => {
-      state.settings.ttsAutoPlay = e.target.checked;
-      saveSettings();
-    });
-    el("setting-lang").addEventListener("change", (e) => {
-      state.settings.ttsLang = e.target.value;
-      saveSettings();
-    });
+    el("setting-tts").addEventListener("change", (e) => persistSettings({ tts_enabled: e.target.checked }));
+    el("setting-autoplay").addEventListener("change", (e) => persistSettings({ tts_autoplay: e.target.checked }));
     el("setting-theme").addEventListener("change", (e) => applyTheme(e.target.value));
     el("export-md-btn").addEventListener("click", () => exportChat("md"));
     el("export-json-btn").addEventListener("click", () => exportChat("json"));
@@ -1306,7 +1586,7 @@
       const chat = getActiveChat();
       if (chat) {
         chat.messages = [];
-        chat.title = "New chat";
+        chat.title = t("new_chat");
         saveGuestChats();
         renderSidebar();
         renderActiveChat();
@@ -1314,27 +1594,111 @@
       el("settings-modal").classList.add("hidden");
     });
 
-    // Profile menu & Auth
+    // Account actions
+    el("export-account-btn").addEventListener("click", () => {
+      window.location.href = "/api/account/export";
+    });
+    el("logout-all-btn").addEventListener("click", async () => {
+      await apiFetch("/api/auth/logout-all", { method: "POST" });
+      el("settings-modal").classList.add("hidden");
+      await refreshAuthAndData();
+    });
+    el("delete-acct-btn").addEventListener("click", async () => {
+      const email = el("delete-acct-email").value.trim();
+      const res = await apiFetch("/api/account", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      if (!res.ok) {
+        showError((await res.json().catch(() => ({}))).message || t("err_network"));
+        return;
+      }
+      el("settings-modal").classList.add("hidden");
+      await refreshAuthAndData();
+    });
+
+    // Guest import banner
+    el("import-yes-btn").addEventListener("click", async () => {
+      const guestChats = JSON.parse(localStorage.getItem(GUEST_CHATS_KEY) || "[]");
+      const res = await apiFetch("/api/account/import-guest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chats: guestChats }),
+      });
+      if (res.ok) {
+        localStorage.removeItem(GUEST_CHATS_KEY);
+        el("import-banner").classList.add("hidden");
+        await refreshAuthAndData();
+      }
+    });
+    el("import-no-btn").addEventListener("click", () => {
+      el("import-banner").classList.add("hidden");
+    });
+
+    // Account Menu (bottom profile row)
     el("profile-btn").addEventListener("click", (e) => {
       e.stopPropagation();
       if (!state.user) openAuthModal();
-      else el("profile-menu").classList.toggle("hidden");
+      else {
+        el("account-menu").classList.toggle("hidden");
+        ["sub-lang", "sub-help", "sub-theme"].forEach((id) => el(id).classList.add("hidden"));
+      }
     });
-    el("profile-settings").addEventListener("click", () => {
-      el("profile-menu").classList.add("hidden");
-      el("settings-modal").classList.remove("hidden");
+
+    document.querySelectorAll("[data-acct-sub]").forEach((btn) => {
+      const targetId = "sub-" + btn.getAttribute("data-acct-sub");
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        ["sub-lang", "sub-help", "sub-theme"].forEach((id) => {
+          if (id !== targetId) el(id).classList.add("hidden");
+        });
+        el(targetId).classList.toggle("hidden");
+      });
     });
-    el("profile-theme").addEventListener("click", () => {
-      el("profile-menu").classList.add("hidden");
-      applyTheme(state.settings.theme === "dark" ? "light" : "dark");
+
+    document.querySelectorAll("[data-set-lang]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        el("account-menu").classList.add("hidden");
+        setUiLanguage(btn.getAttribute("data-set-lang"));
+      });
     });
-    el("profile-signout").addEventListener("click", async () => {
-      el("profile-menu").classList.add("hidden");
-      await fetch("/api/auth/logout", { method: "POST" });
-      state.activeProjectId = null;
-      el("project-banner").classList.add("hidden");
-      await refreshAuthAndData();
+
+    document.querySelectorAll("[data-set-theme]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        el("account-menu").classList.add("hidden");
+        applyTheme(btn.getAttribute("data-set-theme"));
+      });
     });
+
+    document.querySelectorAll("[data-acct-action]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const act = btn.getAttribute("data-acct-action");
+        el("account-menu").classList.add("hidden");
+        if (act === "settings") el("settings-modal").classList.remove("hidden");
+        else if (act === "help-centre") el("help-modal").classList.remove("hidden");
+        else if (act === "shortcuts") el("shortcuts-modal").classList.remove("hidden");
+        else if (act === "about") el("about-modal").classList.remove("hidden");
+        else if (act === "report") {
+          const email = state.config?.issue_report_email || "support@percepta.local";
+          const subj = encodeURIComponent(`${state.config?.app_name || "Percepta"} Issue Report`);
+          window.location.href = `mailto:${email}?subject=${subj}`;
+        } else if (act === "signout") {
+          await apiFetch("/api/auth/logout", { method: "POST" });
+          state.activeProjectId = null;
+          el("project-banner").classList.add("hidden");
+          await refreshAuthAndData();
+        }
+      });
+    });
+
+    // Help / Shortcuts / About modals
+    el("help-close").addEventListener("click", () => el("help-modal").classList.add("hidden"));
+    el("help-search").addEventListener("input", (e) => renderHelpFaq(e.target.value));
+    el("shortcuts-close").addEventListener("click", () => el("shortcuts-modal").classList.add("hidden"));
+    el("about-close").addEventListener("click", () => el("about-modal").classList.add("hidden"));
+
+    // Auth form
     el("auth-close").addEventListener("click", () => el("auth-modal").classList.add("hidden"));
     el("auth-switch-btn").addEventListener("click", () => {
       isSignupMode = !isSignupMode;
@@ -1343,15 +1707,14 @@
     el("auth-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const url = isSignupMode ? "/api/auth/signup" : "/api/auth/login";
-      const body = {
-        email: el("auth-email").value,
-        password: el("auth-password").value,
-        name: el("auth-name").value,
-      };
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({
+          email: el("auth-email").value,
+          password: el("auth-password").value,
+          name: el("auth-name").value,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -1363,13 +1726,13 @@
       await refreshAuthAndData();
     });
 
-    // Chat context menu
+    // Context menu
     el("ctx-pin").addEventListener("click", async () => {
       const c = state.chats.find((x) => x.id === state.ctxTargetChatId);
       if (!c) return;
       c.pinned = !c.pinned;
       if (state.user) {
-        await fetch(`/api/chats/${c.id}`, {
+        await apiFetch(`/api/chats/${c.id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ pinned: c.pinned }),
@@ -1381,11 +1744,11 @@
     el("ctx-rename").addEventListener("click", async () => {
       const c = state.chats.find((x) => x.id === state.ctxTargetChatId);
       if (!c) return;
-      const next = prompt("Rename chat:", c.title);
+      const next = prompt(t("rename"), c.title);
       if (next && next.trim()) {
         c.title = next.trim();
         if (state.user) {
-          await fetch(`/api/chats/${c.id}`, {
+          await apiFetch(`/api/chats/${c.id}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ title: c.title }),
@@ -1399,7 +1762,7 @@
     el("ctx-delete").addEventListener("click", async () => {
       const id = state.ctxTargetChatId;
       state.chats = state.chats.filter((x) => x.id !== id);
-      if (state.user) await fetch(`/api/chats/${id}`, { method: "DELETE" });
+      if (state.user) await apiFetch(`/api/chats/${id}`, { method: "DELETE" });
       if (state.activeChatId === id) {
         if (!state.chats.length) await createNewChat(false);
         else state.activeChatId = state.chats[0].id;
@@ -1426,21 +1789,18 @@
       const instructions = el("project-inst-input").value;
       if (!name) return;
       if (state.editingProjectId) {
-        await fetch(`/api/projects/${state.editingProjectId}`, {
+        await apiFetch(`/api/projects/${state.editingProjectId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name, instructions }),
         });
       } else {
-        const res = await fetch("/api/projects", {
+        const res = await apiFetch("/api/projects", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name, instructions }),
         });
-        if (res.ok) {
-          const proj = await res.json();
-          state.activeProjectId = proj.id;
-        }
+        if (res.ok) state.activeProjectId = (await res.json()).id;
       }
       el("project-modal").classList.add("hidden");
       await refreshAuthAndData();
@@ -1448,7 +1808,7 @@
     });
     el("project-delete-btn").addEventListener("click", async () => {
       if (!state.editingProjectId) return;
-      await fetch(`/api/projects/${state.editingProjectId}`, { method: "DELETE" });
+      await apiFetch(`/api/projects/${state.editingProjectId}`, { method: "DELETE" });
       if (state.activeProjectId === state.editingProjectId) {
         state.activeProjectId = null;
         el("project-banner").classList.add("hidden");
@@ -1462,15 +1822,14 @@
       if (!file || !state.editingProjectId) return;
       const form = new FormData();
       form.append("file", file);
-      const res = await fetch(`/api/projects/${state.editingProjectId}/files`, { method: "POST", body: form });
+      const res = await apiFetch(`/api/projects/${state.editingProjectId}/files`, { method: "POST", body: form });
       const data = await res.json();
-      if (!res.ok) {
-        showError(data.message || "File upload failed.");
-      } else {
+      if (!res.ok) showError(data.message);
+      else {
         const p = state.projects.find((x) => x.id === state.editingProjectId);
         if (p) {
           p.files.push(data);
-          renderProjectFiles(p);
+          el("project-files-list").innerHTML = p.files.map((f) => `<div>${escapeHtml(f.filename)}</div>`).join("");
         }
       }
       e.target.value = "";
@@ -1483,7 +1842,7 @@
     );
     el("share-revoke-btn").addEventListener("click", async () => {
       if (!state.activeShareId) return;
-      await fetch(`/api/share/${state.activeShareId}`, { method: "DELETE" });
+      await apiFetch(`/api/share/${state.activeShareId}`, { method: "DELETE" });
       el("share-modal").classList.add("hidden");
     });
 
@@ -1493,31 +1852,34 @@
       if (state.lastRetryPayload) handleSend(state.lastRetryPayload);
     });
 
-    // Close popovers on outside click
     document.addEventListener("click", () => {
       el("plus-menu").classList.add("hidden");
-      el("profile-menu").classList.add("hidden");
+      el("account-menu").classList.add("hidden");
       el("chat-ctx-menu").classList.add("hidden");
     });
 
     // Global shortcuts
     document.addEventListener("keydown", (e) => {
+      const tag = (document.activeElement?.tagName || "").toLowerCase();
+      const isTyping = tag === "input" || tag === "textarea" || tag === "select";
+
       if (e.ctrlKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        el("prompt-input").focus();
+        openSearchModal();
       } else if (e.ctrlKey && e.key.toLowerCase() === "b") {
         e.preventDefault();
         toggleSidebar();
       } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "m") {
         e.preventDefault();
         toggleRecording();
+      } else if (e.key === "/" && !isTyping) {
+        e.preventDefault();
+        el("prompt-input").focus();
+      } else if (e.key === "?" && !isTyping) {
+        e.preventDefault();
+        el("shortcuts-modal").classList.remove("hidden");
       } else if (e.key === "Escape") {
-        el("settings-modal").classList.add("hidden");
-        el("auth-modal").classList.add("hidden");
-        el("project-modal").classList.add("hidden");
-        el("share-modal").classList.add("hidden");
-        el("image-drawer").classList.add("hidden");
-        closeWebcam();
+        closeAllModals();
         if (window.innerWidth <= 900) closeSidebar();
       }
     });

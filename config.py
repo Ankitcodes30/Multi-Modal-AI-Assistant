@@ -1,11 +1,14 @@
 """Centralized application configuration and constants for Percepta."""
 
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv()
 
 APP_NAME = "Percepta"
+APP_VERSION = "1.1.0"
+ISSUE_REPORT_EMAIL = os.getenv("PERCEPTA_SUPPORT_EMAIL", "support@percepta.local")
 
 MAX_OUTPUT_TOKENS = 2048
 MAX_FILE_BYTES = 10 * 1024 * 1024  # 10 MB per file
@@ -50,6 +53,14 @@ PROVIDER_LABELS: dict[str, str] = {
 DEFAULT_PROVIDER = "gemini"
 DEFAULT_MODEL = PROVIDER_MODELS["gemini"][0]
 
+BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = Path(os.getenv("PERCEPTA_DATA_DIR", str(BASE_DIR / "data")))
+UPLOADS_DIR = DATA_DIR / "uploads"
+
 DATABASE_URL = os.getenv("PERCEPTA_DB_URL", "sqlite:///./percepta.db")
-SESSION_SECRET = os.getenv("PERCEPTA_SESSION_SECRET", "percepta-local-dev-secret-change-me")
+SESSION_SECRET = os.getenv("SESSION_SECRET") or os.getenv("PERCEPTA_SESSION_SECRET") or "percepta-local-dev-secret-change-me"
 SESSION_COOKIE_NAME = "percepta_session"
+SESSION_EXPIRY_DAYS = 30
+
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
