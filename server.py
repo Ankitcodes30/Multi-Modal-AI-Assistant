@@ -848,16 +848,22 @@ async def generate_image_endpoint(payload: ImageGenRequest):
         except Exception:
             pass
 
-    # 3. Free fallback via Pollinations (flux model for better prompt adherence)
-    try:
-        url = f"https://image.pollinations.ai/prompt/{quote(refined_prompt)}?width=768&height=512&model=flux&nologo=true"
-        r = httpx.get(url, follow_redirects=True, timeout=45.0)
-        ctype = r.headers.get("content-type", "")
-        if r.status_code == 200 and ctype.startswith("image/") and r.content:
-            b64 = base64.b64encode(r.content).decode("ascii")
-            return {"image_data_url": f"data:{ctype.split(';')[0]};base64,{b64}", "caption": ""}
-    except Exception:
-        pass
+    # 3. Free fallback via Pollinations (try flux, then default 512x512 with retry on 503)
+    short_prompt = refined_prompt[:220]
+    candidate_urls = [
+        f"https://image.pollinations.ai/prompt/{quote(short_prompt)}?width=768&height=512&model=flux&nologo=true",
+        f"https://image.pollinations.ai/prompt/{quote(short_prompt)}?width=512&height=512&nologo=true",
+        f"https://image.pollinations.ai/prompt/{quote(short_prompt)}?width=512&height=512&nologo=true",
+    ]
+    for url in candidate_urls:
+        try:
+            r = httpx.get(url, follow_redirects=True, timeout=45.0)
+            ctype = r.headers.get("content-type", "")
+            if r.status_code == 200 and ctype.startswith("image/") and r.content:
+                b64 = base64.b64encode(r.content).decode("ascii")
+                return {"image_data_url": f"data:{ctype.split(';')[0]};base64,{b64}", "caption": ""}
+        except Exception:
+            continue
 
     return JSONResponse(status_code=503, content={"message": "Image generation is temporarily unavailable. Please try again."})
 
