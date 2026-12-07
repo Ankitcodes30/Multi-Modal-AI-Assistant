@@ -655,6 +655,9 @@
 
     if (!prompt && !imgItems.length && !fileItems.length && !audioItem) return;
 
+    const chat = getActiveChat();
+    if (!chat) return;
+
     const isImageGenPrompt =
       !imgItems.length &&
       !fileItems.length &&
@@ -678,9 +681,6 @@
 
     hideError();
     state.lastRetryPayload = { prompt, images: imgItems, files: fileItems, audio: audioItem };
-
-    const chat = getActiveChat();
-    if (!chat) return;
 
     let firstImageB64 = null;
     let firstThumbUrl = null;
