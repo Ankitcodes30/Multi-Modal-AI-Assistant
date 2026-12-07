@@ -456,6 +456,12 @@ textarea:focus-visible {
   display: block;
 }
 
+.gen-status-text {
+  color: var(--text-2);
+  font-size: 13.5px;
+  min-height: 22px;
+}
+
 /* Assistant messages: plain text, no bubble, no avatar */
 .assistant-prose {
   width: 100%;

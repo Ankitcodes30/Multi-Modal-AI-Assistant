@@ -662,7 +662,8 @@
       !imgItems.length &&
       !fileItems.length &&
       !audioItem &&
-      /\b(create|generate|draw|make|paint|render)\s+(me\s+)?(an?\s+)?(image|picture|photo|illustration|drawing|sketch|art)\b/i.test(prompt);
+      (/\b(create|generate|draw|make|paint|render)\b.*\b(image|picture|photo|illustration|drawing|sketch|art|pic)\b/i.test(prompt) ||
+       /\b(image|picture|photo|pic)\b.*\b(create|generate|draw|make|banao)\b/i.test(prompt));
 
     if (state.imageGenMode || isImageGenPrompt) {
       await handleImageGeneration(prompt, chat);
@@ -857,6 +858,43 @@
 
     state.streaming = true;
     el("send-btn").disabled = true;
+
+    // Typewriter loading status row in chat
+    const loadingRow = document.createElement("div");
+    loadingRow.className = "msg-row assistant";
+    const statusEl = document.createElement("div");
+    statusEl.className = "gen-status-text";
+    loadingRow.appendChild(statusEl);
+    el("messages-list").appendChild(loadingRow);
+    scrollToBottom();
+
+    const sentences = [t("img_gen_s1"), t("img_gen_s2"), t("img_gen_s3")];
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let stopTypewriter = () => {};
+    if (reducedMotion) {
+      statusEl.textContent = sentences[0];
+    } else {
+      let sIdx = 0;
+      let cIdx = 0;
+      let timer = null;
+      const step = () => {
+        const target = sentences[sIdx];
+        if (cIdx <= target.length) {
+          statusEl.textContent = target.slice(0, cIdx);
+          cIdx += 1;
+          timer = setTimeout(step, 40);
+        } else {
+          timer = setTimeout(() => {
+            sIdx = (sIdx + 1) % sentences.length;
+            cIdx = 0;
+            step();
+          }, 1100);
+        }
+      };
+      step();
+      stopTypewriter = () => clearTimeout(timer);
+    }
+
     try {
       const res = await apiFetch("/api/image/generate", {
         method: "POST",
@@ -865,6 +903,8 @@
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || t("err_network"));
+      stopTypewriter();
+      loadingRow.remove();
       const assistantMsg = {
         id: Date.now() + 1,
         role: "model",
@@ -876,6 +916,8 @@
       saveGuestChats();
       scrollToBottom();
     } catch (err) {
+      stopTypewriter();
+      loadingRow.remove();
       showError(err.message || t("err_network"));
     } finally {
       state.streaming = false;
