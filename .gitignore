@@ -19,3 +19,7 @@ Thumbs.db
 temp_audio/
 *.mp3
 *.wav
+
+# SQLite database
+percepta.db
+*.db

@@ -1,1 +1,1 @@
-"""Core backend package for Multimodal AI Assistant."""
+"""Core backend package for Percepta."""

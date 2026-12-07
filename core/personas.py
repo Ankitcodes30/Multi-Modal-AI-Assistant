@@ -1,69 +1,59 @@
-"""Persona definitions and quick-action prompts for each assistant mode."""
+"""Focus system instructions and empty-state suggestion cards."""
 
-PERSONAS: dict[str, dict] = {
-    "General": {
-        "instruction": (
-            "You are a helpful Multimodal AI Assistant. Analyze text, images, and audio "
-            "accurately and respond clearly and concisely."
-        ),
-        "quick_actions": [
-            {"label": "Summarize", "prompt": "Summarize the key points concisely."},
-            {"label": "Explain simply", "prompt": "Explain this in clear, simple terms."},
-            {"label": "Describe image", "prompt": "Describe this image in detail."},
-            {"label": "Key insights", "prompt": "List the main takeaways as bullet points."},
-        ],
-    },
-    "Vision & OCR": {
-        "instruction": (
-            "You are a Computer Vision and OCR specialist. Extract visible text verbatim "
-            "and describe visual objects, layout, and fine-grained details accurately."
-        ),
-        "quick_actions": [
-            {"label": "Extract text (OCR)", "prompt": "Extract all visible text from this image verbatim."},
-            {"label": "Describe scene", "prompt": "Describe the scene, objects, and spatial layout in this image."},
-            {"label": "Read table / data", "prompt": "Extract any tables, numbers, or structured data from this image as markdown."},
-            {"label": "Identify objects", "prompt": "List and locate the main objects visible in this image."},
-        ],
-    },
-    "Math & Science Solver": {
-        "instruction": (
-            "You are an analytical Math and Science tutor. Solve equations, diagrams, "
-            "and technical problems step by step with clear reasoning."
-        ),
-        "quick_actions": [
-            {"label": "Solve step-by-step", "prompt": "Solve this problem step by step and show the final answer."},
-            {"label": "Explain formula", "prompt": "Explain the formula or scientific concept shown here."},
-            {"label": "Check my work", "prompt": "Review the solution in this image and point out any errors."},
-            {"label": "Interpret graph", "prompt": "Analyze the axes, trends, and conclusions from this chart or diagram."},
-        ],
-    },
-    "Code Assistant": {
-        "instruction": (
-            "You are a senior software engineer. Write clean, idiomatic code, "
-            "explain architecture concisely, and debug issues with minimal prose."
-        ),
-        "quick_actions": [
-            {"label": "Debug code", "prompt": "Find the bug in this code or screenshot and provide the fix."},
-            {"label": "Explain code", "prompt": "Explain how this code works step by step."},
-            {"label": "Refactor", "prompt": "Refactor this code to be cleaner and more efficient."},
-            {"label": "Write tests", "prompt": "Write unit tests covering edge cases for this code."},
-        ],
-    },
-    "Voice Tutor": {
-        "instruction": (
-            "You are a concise conversational tutor. Keep answers direct, natural, "
-            "and easy to listen to when spoken aloud."
-        ),
-        "quick_actions": [
-            {"label": "Answer briefly", "prompt": "Give a brief, conversational answer suitable for voice playback."},
-            {"label": "Quiz me", "prompt": "Ask me 3 quick practice questions on this topic."},
-            {"label": "Pronunciation / grammar", "prompt": "Check my phrasing and suggest a natural improvement."},
-            {"label": "Daily summary", "prompt": "Summarize this in 2-3 spoken sentences."},
-        ],
-    },
+FOCUS_OPTIONS = ["Auto", "Study", "Code", "Read image", "Tutor"]
+
+FOCUS_INSTRUCTIONS: dict[str, str] = {
+    "General": (
+        "You are Percepta, a helpful multimodal assistant. Respond clearly, accurately, "
+        "and concisely using plain, direct language."
+    ),
+    "Study": (
+        "You are a math and science tutor. Solve problems, equations, and diagrams "
+        "step by step, showing clear reasoning and the final answer."
+    ),
+    "Code": (
+        "You are a senior software engineer. Provide clean, idiomatic code, concise "
+        "explanations, and direct debugging fixes."
+    ),
+    "Read image": (
+        "You are a computer vision and OCR specialist. Extract visible text verbatim "
+        "and describe visual details, layout, and objects accurately."
+    ),
+    "Tutor": (
+        "You are a conversational speaking tutor. Keep responses short, natural, and "
+        "easy to listen to when spoken aloud."
+    ),
 }
 
+SUGGESTION_CARDS = [
+    {
+        "title": "Solve a problem from a photo",
+        "focus": "Study",
+        "prompt": "Solve the problem shown in this image step by step.",
+    },
+    {
+        "title": "Explain this code",
+        "focus": "Code",
+        "prompt": "Explain how this code works and point out any bugs.",
+    },
+    {
+        "title": "Read text from an image",
+        "focus": "Read image",
+        "prompt": "Extract all visible text from this image verbatim.",
+    },
+    {
+        "title": "Practise speaking with me",
+        "focus": "Tutor",
+        "prompt": "Let's practise a short spoken conversation. Ask me a question to begin.",
+    },
+]
 
-def get_system_instruction(persona: str) -> str:
-    """Return the system instruction for a persona, defaulting to General."""
-    return PERSONAS.get(persona, PERSONAS["General"])["instruction"]
+
+def get_system_instruction(resolved_focus: str, project_instructions: str = "", project_context: str = "") -> str:
+    """Combine Focus instruction with optional project custom instructions and file context."""
+    parts = [FOCUS_INSTRUCTIONS.get(resolved_focus, FOCUS_INSTRUCTIONS["General"])]
+    if project_instructions and project_instructions.strip():
+        parts.append(f"Project instructions:\n{project_instructions.strip()}")
+    if project_context and project_context.strip():
+        parts.append(f"Project files context:\n{project_context.strip()}")
+    return "\n\n".join(parts)
