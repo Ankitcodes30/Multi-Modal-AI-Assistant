@@ -626,7 +626,13 @@
 
     if (!prompt && !imgItems.length && !fileItems.length && !audioItem) return;
 
-    if (state.imageGenMode && prompt) {
+    const isImageGenPrompt =
+      !imgItems.length &&
+      !fileItems.length &&
+      !audioItem &&
+      /^(please\s+)?(create|generate|draw|make|paint|render)\s+(me\s+)?(an?\s+)?(image|picture|photo|illustration|drawing|sketch|art)\b/i.test(prompt);
+
+    if (state.imageGenMode || isImageGenPrompt) {
       await handleImageGeneration(prompt, chat);
       return;
     }
