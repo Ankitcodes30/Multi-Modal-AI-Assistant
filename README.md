@@ -1,42 +1,44 @@
-# 🤖 Multimodal AI Assistant (Voice + Vision + Text)
+# Multimodal AI Assistant (Voice + Vision + Text)
 
-College Capstone / Final Project (Category E - Advanced Innovation Projects)
+FastAPI + vanilla HTML/CSS/JS multimodal assistant powered by Google Gemini, Pillow/OpenCV, and gTTS.
 
-## 📌 Project Architecture
-- **Frontend / UI**: Streamlit
-- **Multimodal Engine**: Google Gemini API
-- **Vision Processing**: Pillow / OpenCV (`modules/vision.py`)
-- **Voice Processing**: SpeechRecognition & gTTS (`modules/voice.py`)
+## Project Structure
 
----
+- `server.py` — FastAPI application, SSE streaming chat endpoint, image preview, and TTS endpoints
+- `core/gemini.py` — Multimodal payload builder, `MODEL_CHAIN` fallback, and SSE token streaming
+- `core/personas.py` — System instructions and quick-action prompts per mode
+- `core/vision.py` — Raw-byte image processing (grayscale, Canny edge detection, brightness, contrast, metadata)
+- `core/voice.py` — Markdown stripping and gTTS MP3 synthesis
+- `static/` — Single-screen frontend (`index.html`, `styles.css`, `app.js`, and local `vendor/` assets)
+- `tests/` — Pytest suite for vision processing and model fallback logic
 
-## 👥 Team Responsibilities
-- **Team Leader (Member 1)**: Core Integration, Git Management, System Architecture (`app.py`)
-- **Member 2**: Vision Module, Image/Webcam preprocessing (`modules/vision.py`)
-- **Member 3**: Voice Module, STT & TTS pipeline (`modules/voice.py`)
-- **Member 4**: UI Customization, Documentation, PPT & Viva Report (`docs/`)
+## Setup & Run on Windows
 
----
-
-## 🚀 Setup Instructions for Teammates
-
-1. **Clone this repository** using GitHub Desktop.
-2. **Open folder in VS Code**.
-3. **Create a virtual environment**:
-   ```bash
+1. **Create and activate a virtual environment**
+   ```powershell
    python -m venv venv
-   # Activate it (Windows):
    .\venv\Scripts\activate
    ```
-4. **Install dependencies**:
-   ```bash
+
+2. **Install dependencies**
+   ```powershell
    pip install -r requirements.txt
    ```
-5. **Set up API Key**:
-   - Copy `.env.example` to `.env`
-   - Paste your free Gemini API key:
-     `GEMINI_API_KEY=your_key_here`
-6. **Run the App**:
-   ```bash
-   streamlit run app.py
+
+3. **Configure your API key**
+   Copy `.env.example` to `.env` and add your Gemini API key:
+   ```env
+   GEMINI_API_KEY=your_gemini_api_key_here
    ```
+
+4. **Start the server**
+   ```powershell
+   uvicorn server:app --reload
+   ```
+   Open [http://127.0.0.1:8000](http://127.0.0.1:8000) in your browser.
+
+## Run Tests
+
+```powershell
+pytest
+```
