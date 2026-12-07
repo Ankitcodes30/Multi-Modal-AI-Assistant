@@ -605,12 +605,21 @@
         img.src = msg.imageUrl;
         img.alt = "Generated image";
         img.className = "gen-image";
+        img.addEventListener("click", () => openImageViewer(msg.imageUrl));
+        const btnRow = document.createElement("div");
+        btnRow.className = "gen-image-actions";
         const dl = document.createElement("a");
         dl.href = msg.imageUrl;
         dl.download = "percepta-image.png";
         dl.className = "btn-secondary btn-sm";
         dl.textContent = t("download_image");
-        wrap.append(img, dl);
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "btn-secondary btn-sm";
+        editBtn.textContent = t("edit_image");
+        editBtn.addEventListener("click", () => startEditFromImage(msg.imageUrl));
+        btnRow.append(dl, editBtn);
+        wrap.append(img, btnRow);
         row.appendChild(wrap);
       }
       const prose = document.createElement("div");
@@ -659,14 +668,13 @@
     if (!chat) return;
 
     const isImageGenPrompt =
-      !imgItems.length &&
       !fileItems.length &&
       !audioItem &&
       (/\b(create|generate|draw|make|paint|render)\b.*\b(image|picture|photo|illustration|drawing|sketch|art|pic)\b/i.test(prompt) ||
        /\b(image|picture|photo|pic)\b.*\b(create|generate|draw|make|banao)\b/i.test(prompt));
 
     if (state.imageGenMode || isImageGenPrompt) {
-      await handleImageGeneration(prompt, chat);
+      await handleImageGeneration(prompt, chat, imgItems);
       return;
     }
 
@@ -843,14 +851,20 @@
     }
   }
 
-  async function handleImageGeneration(prompt, chat) {
+  async function handleImageGeneration(prompt, chat, imgItems = []) {
     hideError();
-    const userMsg = { id: Date.now(), role: "user", content: prompt };
+    let sourceDataUrl = null;
+    if (imgItems.length) {
+      sourceDataUrl = await blobToDataUrl(imgItems[0].processedBlob || imgItems[0].file);
+    }
+    const priorHistory = chat.messages.slice(-6).map((m) => ({ role: m.role, content: m.content }));
+    const userMsg = { id: Date.now(), role: "user", content: prompt, thumbUrl: sourceDataUrl };
     chat.messages.push(userMsg);
     el("empty-state").classList.add("hidden");
     appendMessageNode(userMsg, chat.messages.length - 1);
     el("prompt-input").value = "";
     autoResizeTextarea();
+    clearAllAttachments();
     state.imageGenMode = false;
     el("create-image-btn").classList.remove("active");
     renderAttachmentBar();
@@ -899,7 +913,12 @@
       const res = await apiFetch("/api/image/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, provider: state.settings.default_provider }),
+        body: JSON.stringify({
+          prompt,
+          provider: state.settings.default_provider,
+          history: priorHistory,
+          source_image_data_url: sourceDataUrl,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || t("err_network"));
@@ -1698,8 +1717,44 @@
     URL.revokeObjectURL(url);
   }
 
+  let viewerZoom = 1;
+  let viewerCurrentSrc = "";
+
+  function openImageViewer(src) {
+    viewerCurrentSrc = src;
+    viewerZoom = 1;
+    el("viewer-img").src = src;
+    el("viewer-img").style.transform = "scale(1)";
+    el("viewer-zoom-label").textContent = "100%";
+    el("viewer-download").href = src;
+    el("image-viewer-modal").classList.remove("hidden");
+  }
+
+  function setViewerZoom(next) {
+    viewerZoom = Math.min(4, Math.max(0.5, next));
+    el("viewer-img").style.transform = `scale(${viewerZoom})`;
+    el("viewer-zoom-label").textContent = `${Math.round(viewerZoom * 100)}%`;
+  }
+
+  async function startEditFromImage(dataUrl) {
+    el("image-viewer-modal").classList.add("hidden");
+    try {
+      const blob = await (await fetch(dataUrl)).blob();
+      const file = new File([blob], "edit-source.png", { type: blob.type || "image/png" });
+      clearAllAttachments();
+      addFiles([file]);
+      el("image-drawer").classList.add("hidden");
+      state.imageGenMode = true;
+      el("create-image-btn").classList.add("active");
+      renderAttachmentBar();
+      el("prompt-input").focus();
+    } catch {
+      showError(t("err_network"));
+    }
+  }
+
   function closeAllModals() {
-    ["settings-modal", "auth-modal", "project-modal", "share-modal", "search-modal", "help-modal", "shortcuts-modal", "about-modal", "image-drawer"].forEach(
+    ["settings-modal", "auth-modal", "project-modal", "share-modal", "search-modal", "help-modal", "shortcuts-modal", "about-modal", "image-drawer", "image-viewer-modal"].forEach(
       (id) => el(id).classList.add("hidden")
     );
     el("account-menu").classList.add("hidden");
@@ -2133,6 +2188,16 @@
     });
 
     // Error banner
+    el("viewer-close").addEventListener("click", () => el("image-viewer-modal").classList.add("hidden"));
+    el("viewer-zoom-in").addEventListener("click", () => setViewerZoom(viewerZoom + 0.25));
+    el("viewer-zoom-out").addEventListener("click", () => setViewerZoom(viewerZoom - 0.25));
+    el("viewer-zoom-reset").addEventListener("click", () => setViewerZoom(1));
+    el("viewer-edit-btn").addEventListener("click", () => startEditFromImage(viewerCurrentSrc));
+    el("viewer-stage").addEventListener("wheel", (e) => {
+      e.preventDefault();
+      setViewerZoom(viewerZoom + (e.deltaY < 0 ? 0.15 : -0.15));
+    });
+
     el("error-dismiss").addEventListener("click", hideError);
     el("error-retry").addEventListener("click", () => {
       if (state.lastRetryPayload) handleSend(state.lastRetryPayload);

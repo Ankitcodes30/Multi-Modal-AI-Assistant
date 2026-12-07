@@ -100,6 +100,8 @@ class ProjectMemberUpdateRequest(BaseModel):
 class ImageGenRequest(BaseModel):
     prompt: str
     provider: str = DEFAULT_PROVIDER
+    history: list[dict] = []
+    source_image_data_url: Optional[str] = None
 
 
 class SignupRequest(BaseModel):
@@ -761,23 +763,76 @@ async def transcribe_audio_endpoint(audio: UploadFile = File(...)):
         return JSONResponse(status_code=500, content={"message": "Could not transcribe audio."})
 
 
+def _refine_image_prompt(
+    prompt: str,
+    history: list[dict],
+    source_image_data_url: Optional[str] = None,
+) -> str:
+    """Use Gemini text/vision to turn user prompt + context/image edits into an accurate visual prompt."""
+    gemini_prov = get_provider("gemini")
+    if not gemini_prov.is_available():
+        return prompt
+    try:
+        from google.genai import types
+
+        client = gemini_prov._get_client()
+        parts: list = []
+        if source_image_data_url and "," in source_image_data_url:
+            header, b64 = source_image_data_url.split(",", 1)
+            mime = header.split(";")[0].split(":")[1] if ":" in header else "image/jpeg"
+            parts.append(types.Part.from_bytes(data=base64.b64decode(b64), mime_type=mime))
+            instruction = (
+                "Look at the attached image and apply the user's edit request. "
+                "Write a single concise, vivid image-generation prompt describing the complete edited scene "
+                "(subject, exact position, facing direction, background, lighting). Output ONLY the prompt."
+            )
+        else:
+            recent = "\n".join(
+                f"{m.get('role', 'user')}: {m.get('content', '')[:300]}"
+                for m in history[-4:]
+                if m.get("content")
+            )
+            instruction = (
+                "Convert the user's request (and recent context if they say 'it'/'this') into a single "
+                "clear, accurate, detailed image-generation prompt. Pay strict attention to spatial positions "
+                "(e.g. beside a riverbank vs inside water, facing toward something). Output ONLY the prompt."
+            )
+            if recent:
+                parts.append(types.Part.from_text(text=f"Recent context:\n{recent}"))
+
+        parts.append(types.Part.from_text(text=f"User request: {prompt}\n\n{instruction}"))
+        for mname in gemini_prov.ordered_models(None):
+            try:
+                res = client.models.generate_content(model=mname, contents=parts)
+                refined = (res.text or "").strip().strip('"')
+                if refined:
+                    return refined
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return prompt
+
+
 @app.post("/api/image/generate", dependencies=[Depends(verify_csrf)])
 async def generate_image_endpoint(payload: ImageGenRequest):
     prompt = payload.prompt.strip()
     if not prompt:
         return JSONResponse(status_code=400, content={"message": "Enter a prompt to generate an image."})
 
-    # 1. Try Gemini image generation if key is available
+    refined_prompt = _refine_image_prompt(prompt, payload.history, payload.source_image_data_url)
+
+    # 1. Try Gemini image generation if key has quota
     gemini_prov = get_provider("gemini")
     if gemini_prov.is_available():
         try:
-            img_bytes, mime, caption = gemini_prov.generate_image(prompt)
+            img_bytes, mime, caption = gemini_prov.generate_image(refined_prompt)
             b64 = base64.b64encode(img_bytes).decode("ascii")
             return {"image_data_url": f"data:{mime};base64,{b64}", "caption": caption}
         except Exception:
             pass
 
-    # 2. Try Hugging Face Inference if HF_TOKEN is available
+    # 2. Try Hugging Face Inference if HF_TOKEN has credits
     hf_token = os.getenv("HF_TOKEN", "").strip()
     if hf_token:
         try:
@@ -785,7 +840,7 @@ async def generate_image_endpoint(payload: ImageGenRequest):
             from huggingface_hub import InferenceClient
 
             hf_client = InferenceClient(token=hf_token)
-            pil_img = hf_client.text_to_image(prompt, model="black-forest-labs/FLUX.1-schnell")
+            pil_img = hf_client.text_to_image(refined_prompt, model="black-forest-labs/FLUX.1-schnell")
             buf = io.BytesIO()
             pil_img.save(buf, format="PNG")
             b64 = base64.b64encode(buf.getvalue()).decode("ascii")
@@ -793,9 +848,9 @@ async def generate_image_endpoint(payload: ImageGenRequest):
         except Exception:
             pass
 
-    # 3. Free fallback via Pollinations
+    # 3. Free fallback via Pollinations (flux model for better prompt adherence)
     try:
-        url = f"https://image.pollinations.ai/prompt/{quote(prompt)}?width=768&height=512&nologo=true"
+        url = f"https://image.pollinations.ai/prompt/{quote(refined_prompt)}?width=768&height=512&model=flux&nologo=true"
         r = httpx.get(url, follow_redirects=True, timeout=45.0)
         ctype = r.headers.get("content-type", "")
         if r.status_code == 200 and ctype.startswith("image/") and r.content:

@@ -512,6 +512,28 @@
     </div>
   </div>
 
+  <!-- Image Viewer Lightbox Modal (Zoom + Edit) -->
+  <div id="image-viewer-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-viewer">
+      <div class="modal-header">
+        <div class="viewer-controls">
+          <button id="viewer-zoom-out" class="btn-secondary btn-sm" type="button" data-i18n="zoom_out"></button>
+          <span id="viewer-zoom-label" class="muted-label">100%</span>
+          <button id="viewer-zoom-in" class="btn-secondary btn-sm" type="button" data-i18n="zoom_in"></button>
+          <button id="viewer-zoom-reset" class="btn-secondary btn-sm" type="button" data-i18n="zoom_reset"></button>
+        </div>
+        <button id="viewer-close" class="icon-btn" type="button" data-i18n-aria="close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
+      <div id="viewer-stage" class="viewer-stage">
+        <img id="viewer-img" alt="" />
+      </div>
+      <div class="modal-footer">
+        <a id="viewer-download" class="btn-secondary" download="percepta-image.png" data-i18n="download_image"></a>
+        <button id="viewer-edit-btn" class="btn-primary" type="button" data-i18n="edit_image"></button>
+      </div>
+    </div>
+  </div>
+
   <!-- 90% Token Usage Side Popup -->
   <div id="token-warn-toast" class="side-toast hidden" role="status">
     <span id="token-warn-text"></span>
