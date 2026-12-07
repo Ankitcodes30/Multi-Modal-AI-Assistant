@@ -27,6 +27,7 @@
     searchResults: [],
     searchSelectedIdx: 0,
     attachments: { images: [], files: [], audio: null },
+    imageGenMode: false,
     activeImageId: null,
     recording: { active: false, mode: "attach", recorder: null, stream: null, chunks: [], timerId: null, startedAt: 0, animId: null, audioCtx: null },
     webcamStream: null,
@@ -568,6 +569,21 @@
       chip.appendChild(txt);
       row.appendChild(chip);
     } else {
+      if (msg.imageUrl) {
+        const wrap = document.createElement("div");
+        wrap.className = "gen-image-wrap";
+        const img = document.createElement("img");
+        img.src = msg.imageUrl;
+        img.alt = "Generated image";
+        img.className = "gen-image";
+        const dl = document.createElement("a");
+        dl.href = msg.imageUrl;
+        dl.download = "percepta-image.png";
+        dl.className = "btn-secondary btn-sm";
+        dl.textContent = t("download_image");
+        wrap.append(img, dl);
+        row.appendChild(wrap);
+      }
       const prose = document.createElement("div");
       prose.className = "assistant-prose";
       renderMarkdown(prose, msg.content || "", false);
@@ -609,6 +625,11 @@
     const audioItem = override ? override.audio : state.attachments.audio;
 
     if (!prompt && !imgItems.length && !fileItems.length && !audioItem) return;
+
+    if (state.imageGenMode && prompt) {
+      await handleImageGeneration(prompt, chat);
+      return;
+    }
 
     const pinfo = state.config?.providers?.[state.settings.default_provider];
     if (!pinfo?.available) {
@@ -775,6 +796,46 @@
       state.streaming = false;
       el("send-btn").disabled = false;
       saveGuestChats();
+    }
+  }
+
+  async function handleImageGeneration(prompt, chat) {
+    hideError();
+    const userMsg = { id: Date.now(), role: "user", content: prompt };
+    chat.messages.push(userMsg);
+    el("empty-state").classList.add("hidden");
+    appendMessageNode(userMsg, chat.messages.length - 1);
+    el("prompt-input").value = "";
+    autoResizeTextarea();
+    state.imageGenMode = false;
+    renderAttachmentBar();
+    scrollToBottom();
+
+    state.streaming = true;
+    el("send-btn").disabled = true;
+    try {
+      const res = await apiFetch("/api/image/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, provider: state.settings.default_provider }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || t("err_network"));
+      const assistantMsg = {
+        id: Date.now() + 1,
+        role: "model",
+        content: data.caption || "",
+        imageUrl: data.image_data_url,
+      };
+      chat.messages.push(assistantMsg);
+      appendMessageNode(assistantMsg, chat.messages.length - 1);
+      saveGuestChats();
+      scrollToBottom();
+    } catch (err) {
+      showError(err.message || t("err_network"));
+    } finally {
+      state.streaming = false;
+      el("send-btn").disabled = false;
     }
   }
 
@@ -994,11 +1055,28 @@
     const bar = el("attachment-bar");
     bar.innerHTML = "";
     const { images, files, audio } = state.attachments;
-    if (!images.length && !files.length && !audio) {
+    if (!images.length && !files.length && !audio && !state.imageGenMode) {
       bar.classList.add("hidden");
       return;
     }
     bar.classList.remove("hidden");
+
+    if (state.imageGenMode) {
+      const chip = document.createElement("div");
+      chip.className = "attach-chip";
+      const lbl = document.createElement("span");
+      lbl.textContent = t("image_mode_chip");
+      const rem = document.createElement("button");
+      rem.type = "button";
+      rem.className = "chip-remove";
+      rem.textContent = "×";
+      rem.addEventListener("click", () => {
+        state.imageGenMode = false;
+        renderAttachmentBar();
+      });
+      chip.append(lbl, rem);
+      bar.appendChild(chip);
+    }
 
     images.forEach((img) => {
       const chip = document.createElement("div");
@@ -1549,6 +1627,12 @@
     el("menu-take-photo").addEventListener("click", () => {
       el("plus-menu").classList.add("hidden");
       openWebcam();
+    });
+    el("menu-create-image").addEventListener("click", () => {
+      el("plus-menu").classList.add("hidden");
+      state.imageGenMode = true;
+      renderAttachmentBar();
+      el("prompt-input").focus();
     });
     el("file-input").addEventListener("change", (e) => {
       if (e.target.files?.length) addFiles(e.target.files);

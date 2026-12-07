@@ -192,3 +192,16 @@ def test_i18n_files_have_identical_keys():
     hi = json.loads(Path("static/i18n/hi.json").read_text(encoding="utf-8"))
     assert set(en.keys()) == set(hi.keys())
     assert len(en) > 0
+
+
+def test_image_generation_endpoint(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(
+        server.PROVIDERS["gemini"],
+        "generate_image",
+        lambda prompt: (b"fakepng", "image/png", "Generated"),
+    )
+    c = TestClient(server.app)
+    res = c.post("/api/image/generate", json={"prompt": "a red circle"}, headers=CSRF_HEADERS)
+    assert res.status_code == 200
+    assert res.json()["image_data_url"].startswith("data:image/png;base64,")

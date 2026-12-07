@@ -438,6 +438,22 @@ textarea:focus-visible {
   display: block;
 }
 
+.gen-image-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.gen-image {
+  max-width: 360px;
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  display: block;
+}
+
 /* Assistant messages: plain text, no bubble, no avatar */
 .assistant-prose {
   width: 100%;

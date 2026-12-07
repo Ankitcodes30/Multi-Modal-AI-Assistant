@@ -53,6 +53,7 @@ from core.history import build_history
 from core.models import Chat, Message, Project, ProjectFile, Share, UploadedFile, User, UserSettings
 from core.personas import FOCUS_OPTIONS, SUGGESTION_CARDS, get_system_instruction
 from core.providers import PROVIDERS, get_provider
+from core.providers.base import friendly_error_message
 from core.router import route_focus
 from core.vision import extract_image_metadata, process_image
 from core.voice import detect_tts_lang, text_to_speech_bytes
@@ -81,6 +82,11 @@ class TTSRequest(BaseModel):
     text: str
     lang: str = "auto"
     reply_lang: str = "auto"
+
+
+class ImageGenRequest(BaseModel):
+    prompt: str
+    provider: str = DEFAULT_PROVIDER
 
 
 class SignupRequest(BaseModel):
@@ -691,6 +697,22 @@ async def transcribe_audio_endpoint(audio: UploadFile = File(...)):
         return {"text": transcript}
     except Exception:
         return JSONResponse(status_code=500, content={"message": "Could not transcribe audio."})
+
+
+@app.post("/api/image/generate", dependencies=[Depends(verify_csrf)])
+async def generate_image_endpoint(payload: ImageGenRequest):
+    prompt = payload.prompt.strip()
+    if not prompt:
+        return JSONResponse(status_code=400, content={"message": "Enter a prompt to generate an image."})
+    gemini_prov = get_provider("gemini")
+    if not gemini_prov.is_available():
+        return JSONResponse(status_code=400, content={"message": "Gemini API key is required for image generation."})
+    try:
+        img_bytes, mime, caption = gemini_prov.generate_image(prompt)
+        b64 = base64.b64encode(img_bytes).decode("ascii")
+        return {"image_data_url": f"data:{mime};base64,{b64}", "caption": caption}
+    except Exception as exc:
+        return JSONResponse(status_code=429 if "429" in str(exc) else 500, content={"message": friendly_error_message(exc, "Gemini")})
 
 
 # ---------------- FTS5 Search ----------------

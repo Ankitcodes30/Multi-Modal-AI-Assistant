@@ -6,7 +6,7 @@ import time
 from typing import Iterator
 from google import genai
 from google.genai import types
-from config import MAX_OUTPUT_TOKENS, PROVIDER_ENV_KEYS
+from config import IMAGE_GEN_MODELS, MAX_OUTPUT_TOKENS, PROVIDER_ENV_KEYS
 from core.providers.base import Provider, friendly_error_message, is_retryable_error, logger
 
 
@@ -63,6 +63,34 @@ class GeminiProvider(Provider):
                     continue
                 raise
         raise RuntimeError("Unable to transcribe audio.")
+
+    def generate_image(self, prompt: str, client_override=None) -> tuple[bytes, str, str]:
+        """Generate an image from text prompt using Gemini image models. Returns (bytes, mime, caption)."""
+        client = self._get_client(client_override)
+        last_exc = None
+        for model_name in IMAGE_GEN_MODELS.get("gemini", []):
+            try:
+                res = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(response_modalities=["IMAGE", "TEXT"]),
+                )
+                candidates = getattr(res, "candidates", None) or []
+                parts = getattr(candidates[0].content, "parts", []) if candidates else []
+                caption_parts = []
+                for p in parts:
+                    inline = getattr(p, "inline_data", None)
+                    if inline and getattr(inline, "data", None):
+                        mime = getattr(inline, "mime_type", None) or "image/png"
+                        return inline.data, mime, "\n".join(caption_parts).strip()
+                    if getattr(p, "text", None):
+                        caption_parts.append(p.text)
+            except Exception as exc:
+                last_exc = exc
+                if is_retryable_error(exc):
+                    continue
+                raise
+        raise last_exc or RuntimeError("Image generation is unavailable right now.")
 
     def stream(
         self,

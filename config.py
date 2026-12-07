@@ -53,6 +53,18 @@ PROVIDER_LABELS: dict[str, str] = {
 DEFAULT_PROVIDER = "gemini"
 DEFAULT_MODEL = PROVIDER_MODELS["gemini"][0]
 
+IMAGE_GEN_MODELS: dict[str, list[str]] = {
+    "gemini": [
+        "gemini-3.1-flash-image",
+        "gemini-3.1-flash-lite-image",
+        "gemini-2.5-flash-image",
+    ],
+    "openai": [
+        "gpt-image-1",
+        "dall-e-3",
+    ],
+}
+
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.getenv("PERCEPTA_DATA_DIR", str(BASE_DIR / "data")))
 UPLOADS_DIR = DATA_DIR / "uploads"
