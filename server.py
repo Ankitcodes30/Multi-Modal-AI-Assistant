@@ -676,6 +676,23 @@ async def tts_endpoint(payload: TTSRequest):
         return JSONResponse(status_code=500, content={"message": "Text-to-speech service failed."})
 
 
+@app.post("/api/audio/transcribe", dependencies=[Depends(verify_csrf)])
+async def transcribe_audio_endpoint(audio: UploadFile = File(...)):
+    raw = await audio.read()
+    if not raw:
+        return JSONResponse(status_code=400, content={"message": "Audio recording is empty."})
+    if len(raw) > MAX_FILE_BYTES:
+        return JSONResponse(status_code=400, content={"message": "Audio exceeds the 10 MB limit."})
+    gemini_prov = get_provider("gemini")
+    if not gemini_prov.is_available():
+        return JSONResponse(status_code=400, content={"message": "Gemini API key is required for transcription."})
+    try:
+        transcript = gemini_prov.transcribe_audio(raw)
+        return {"text": transcript}
+    except Exception:
+        return JSONResponse(status_code=500, content={"message": "Could not transcribe audio."})
+
+
 # ---------------- FTS5 Search ----------------
 @app.get("/api/search")
 async def search_chats(q: str = "", user: User = Depends(require_user), db: Session = Depends(get_db)):

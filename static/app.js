@@ -28,7 +28,7 @@
     searchSelectedIdx: 0,
     attachments: { images: [], files: [], audio: null },
     activeImageId: null,
-    recording: { active: false, cancelled: false, recorder: null, stream: null, chunks: [], timerId: null, startedAt: 0, animId: null, audioCtx: null },
+    recording: { active: false, mode: "attach", recorder: null, stream: null, chunks: [], timerId: null, startedAt: 0, animId: null, audioCtx: null },
     webcamStream: null,
     audioPlayer: null,
     settings: {
@@ -1121,15 +1121,32 @@
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorder = new MediaRecorder(stream);
-      state.recording = { ...state.recording, stream, recorder, chunks: [], active: true, cancelled: false, startedAt: Date.now() };
+      state.recording = { ...state.recording, stream, recorder, chunks: [], active: true, mode: "attach", startedAt: Date.now() };
       recorder.ondataavailable = (e) => { if (e.data.size > 0) state.recording.chunks.push(e.data); };
       recorder.onstop = async () => {
         const dur = Math.max(1, Math.round((Date.now() - state.recording.startedAt) / 1000));
-        const cancelled = state.recording.cancelled;
+        const recMode = state.recording.mode;
         cleanupRecording();
-        if (cancelled) return;
+        if (recMode === "cancel") return;
         const raw = new Blob(state.recording.chunks, { type: recorder.mimeType || "audio/webm" });
-        state.attachments.audio = { blob: await encodeWav16(raw), durationSec: dur };
+        const wav = await encodeWav16(raw);
+        if (recMode === "transcribe") {
+          const form = new FormData();
+          form.append("audio", wav, "voice.wav");
+          try {
+            const res = await apiFetch("/api/audio/transcribe", { method: "POST", body: form });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.message || t("err_network"));
+            const inp = el("prompt-input");
+            inp.value = inp.value ? `${inp.value.trim()} ${data.text}` : data.text;
+            autoResizeTextarea();
+            inp.focus();
+          } catch (err) {
+            showError(err.message || t("err_network"));
+          }
+          return;
+        }
+        state.attachments.audio = { blob: wav, durationSec: dur };
         renderAttachmentBar();
       };
       recorder.start();
@@ -1144,9 +1161,9 @@
     }
   }
 
-  function stopRecording(cancel) {
+  function stopRecording(mode = "attach") {
     if (!state.recording.active) return;
-    state.recording.cancelled = cancel;
+    state.recording.mode = typeof mode === "boolean" ? (mode ? "cancel" : "attach") : mode;
     state.recording.active = false;
     state.recording.recorder?.stop();
     state.recording.stream?.getTracks().forEach((x) => x.stop());
@@ -1503,8 +1520,9 @@
 
     el("send-btn").addEventListener("click", () => handleSend());
     el("mic-btn").addEventListener("click", toggleRecording);
-    el("rec-stop-btn").addEventListener("click", () => stopRecording(false));
-    el("rec-cancel-btn").addEventListener("click", () => stopRecording(true));
+    el("rec-stop-btn").addEventListener("click", () => stopRecording("attach"));
+    el("rec-transcribe-btn").addEventListener("click", () => stopRecording("transcribe"));
+    el("rec-cancel-btn").addEventListener("click", () => stopRecording("cancel"));
 
     // "+" menu
     el("plus-btn").addEventListener("click", (e) => {

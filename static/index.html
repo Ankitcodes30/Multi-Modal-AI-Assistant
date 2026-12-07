@@ -17,7 +17,7 @@
         </button>
         <span id="header-brand" class="brand-name"></span>
         <button id="search-open-btn" class="icon-btn" type="button" data-i18n-aria="search_chats_title" data-i18n-title="search_chats_title">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         </button>
       </div>
 
@@ -50,10 +50,11 @@
           </div>
 
           <div class="sidebar-section">
-            <div class="sidebar-section-row">
-              <span class="sidebar-section-label" data-i18n="projects"></span>
-              <button id="new-project-btn" class="text-btn" type="button" data-i18n="new_project"></button>
-            </div>
+            <div class="sidebar-section-label" data-i18n="projects"></div>
+            <button id="new-project-btn" class="btn-secondary full-width" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span data-i18n="new_project"></span>
+            </button>
             <div id="projects-list" class="chat-list"></div>
           </div>
 
@@ -196,7 +197,8 @@
               <canvas id="rec-waveform" width="320" height="24"></canvas>
               <div class="rec-actions">
                 <button id="rec-cancel-btn" class="btn-secondary btn-sm" type="button" data-i18n="cancel"></button>
-                <button id="rec-stop-btn" class="btn-primary btn-sm" type="button" data-i18n="stop"></button>
+                <button id="rec-transcribe-btn" class="btn-secondary btn-sm" type="button" data-i18n="transcribe"></button>
+                <button id="rec-stop-btn" class="btn-primary btn-sm" type="button" data-i18n="attach_audio"></button>
               </div>
             </div>
 
