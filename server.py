@@ -4,6 +4,7 @@ import base64
 import html
 import json
 import os
+import re
 import secrets
 import shutil
 from pathlib import Path
@@ -814,11 +815,78 @@ def _refine_image_prompt(
     return prompt
 
 
+DIAGRAM_INTENT_RE = re.compile(
+    r"\b(flowchart|flow\s*chart|diagram|timeline|mind\s*map|architecture|workflow|roadmap|sequence|hierarchy)\b",
+    re.IGNORECASE,
+)
+
+
+def _generate_diagram_image(prompt: str, history: list[dict]) -> Optional[bytes]:
+    """Generate a crisp PNG diagram/flowchart via Gemini Mermaid + mermaid.ink."""
+    gemini_prov = get_provider("gemini")
+    if not gemini_prov.is_available():
+        return None
+    try:
+        from google.genai import types
+
+        client = gemini_prov._get_client()
+        recent = "\n".join(
+            f"{m.get('role', 'user')}: {m.get('content', '')[:800]}"
+            for m in history[-6:]
+            if m.get("content")
+        )
+        sys_prompt = (
+            "Generate a clean, easy-to-read Mermaid flowchart (flowchart TD or flowchart LR) "
+            "summarizing the topic and recent conversation so the user can grasp it at a glance. "
+            "Use short node labels in quotes like A[\"1950s: Rule-Based AI\"]. "
+            "Avoid HTML tags or special characters inside labels. "
+            "Output ONLY raw Mermaid code with NO markdown fences or explanation."
+        )
+        text_in = f"Recent conversation:\n{recent}\n\nUser request: {prompt}" if recent else prompt
+        mermaid_code = ""
+        for mname in gemini_prov.ordered_models(None):
+            try:
+                res = client.models.generate_content(
+                    model=mname,
+                    contents=[types.Part.from_text(text=text_in)],
+                    config=types.GenerateContentConfig(system_instruction=sys_prompt),
+                )
+                raw = (res.text or "").strip()
+                raw = re.sub(r"^```(?:mermaid)?\s*", "", raw)
+                raw = re.sub(r"\s*```$", "", raw).strip()
+                if raw:
+                    mermaid_code = raw
+                    break
+            except Exception:
+                continue
+        if not mermaid_code:
+            return None
+
+        b64 = base64.urlsafe_b64encode(mermaid_code.encode("utf-8")).decode("ascii")
+        r = httpx.get(
+            f"https://mermaid.ink/img/{b64}?type=png&bgColor=0E0F11&theme=dark",
+            follow_redirects=True,
+            timeout=20.0,
+        )
+        if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") and r.content:
+            return r.content
+    except Exception:
+        return None
+    return None
+
+
 @app.post("/api/image/generate", dependencies=[Depends(verify_csrf)])
 async def generate_image_endpoint(payload: ImageGenRequest):
     prompt = payload.prompt.strip()
     if not prompt:
         return JSONResponse(status_code=400, content={"message": "Enter a prompt to generate an image."})
+
+    # 0. Crisp diagram/flowchart rendering when requested
+    if DIAGRAM_INTENT_RE.search(prompt) and not payload.source_image_data_url:
+        diagram_bytes = _generate_diagram_image(prompt, payload.history)
+        if diagram_bytes:
+            b64 = base64.b64encode(diagram_bytes).decode("ascii")
+            return {"image_data_url": f"data:image/png;base64,{b64}", "caption": ""}
 
     refined_prompt = _refine_image_prompt(prompt, payload.history, payload.source_image_data_url)
 
