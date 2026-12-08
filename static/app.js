@@ -598,18 +598,19 @@
       chip.appendChild(txt);
       row.appendChild(chip);
     } else {
-      if (msg.imageUrl) {
+      const genImgSrc = msg.imageUrl || msg.image_url;
+      if (genImgSrc) {
         const wrap = document.createElement("div");
         wrap.className = "gen-image-wrap";
         const img = document.createElement("img");
-        img.src = msg.imageUrl;
+        img.src = genImgSrc;
         img.alt = "Generated image";
         img.className = "gen-image";
-        img.addEventListener("click", () => openImageViewer(msg.imageUrl));
+        img.addEventListener("click", () => openImageViewer(genImgSrc));
         const btnRow = document.createElement("div");
         btnRow.className = "gen-image-actions";
         const dl = document.createElement("a");
-        dl.href = msg.imageUrl;
+        dl.href = genImgSrc;
         dl.download = "percepta-image.png";
         dl.className = "btn-secondary btn-sm";
         dl.textContent = t("download_image");
@@ -617,7 +618,7 @@
         editBtn.type = "button";
         editBtn.className = "btn-secondary btn-sm";
         editBtn.textContent = t("edit_image");
-        editBtn.addEventListener("click", () => startEditFromImage(msg.imageUrl));
+        editBtn.addEventListener("click", () => startEditFromImage(genImgSrc));
         btnRow.append(dl, editBtn);
         wrap.append(img, btnRow);
         row.appendChild(wrap);
@@ -861,6 +862,27 @@
     const priorHistory = chat.messages.slice(-6).map((m) => ({ role: m.role, content: m.content }));
     const userMsg = { id: Date.now(), role: "user", content: prompt, thumbUrl: sourceDataUrl };
     chat.messages.push(userMsg);
+    chat.updated_at = new Date().toISOString();
+    if (!chat.title || chat.title === "New chat" || chat.title === t("new_chat")) {
+      chat.title = prompt.slice(0, 40);
+      if (state.user) {
+        apiFetch(`/api/chats/${chat.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: chat.title }),
+        });
+      }
+      renderSidebar();
+    }
+    if (state.user) {
+      apiFetch(`/api/chats/${chat.id}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role: "user", content: prompt, has_image: Boolean(sourceDataUrl) }),
+      }).then(async (r) => {
+        if (r.ok) userMsg.id = (await r.json()).id;
+      });
+    }
     el("empty-state").classList.add("hidden");
     appendMessageNode(userMsg, chat.messages.length - 1);
     el("prompt-input").value = "";
@@ -932,6 +954,20 @@
         imageUrl: data.image_data_url,
       };
       chat.messages.push(assistantMsg);
+      if (state.user) {
+        apiFetch(`/api/chats/${chat.id}/messages`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            role: "model",
+            content: data.caption || "",
+            has_image: false,
+            image_url: data.image_data_url || "",
+          }),
+        }).then(async (r) => {
+          if (r.ok) assistantMsg.id = (await r.json()).id;
+        });
+      }
       appendMessageNode(assistantMsg, chat.messages.length - 1);
       saveGuestChats();
       scrollToBottom();

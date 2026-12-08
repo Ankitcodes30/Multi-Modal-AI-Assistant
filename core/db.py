@@ -42,6 +42,10 @@ def _ensure_sqlite_migrations() -> None:
         if "token_limit" not in us_cols:
             conn.execute(text("ALTER TABLE user_settings ADD COLUMN token_limit INTEGER DEFAULT 100000"))
 
+        msg_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(messages)"))}
+        if "image_url" not in msg_cols:
+            conn.execute(text("ALTER TABLE messages ADD COLUMN image_url TEXT DEFAULT ''"))
+
         # FTS5 virtual table for per-user chat title + message content search
         conn.execute(text(
             """

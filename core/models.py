@@ -129,6 +129,7 @@ class Message(Base):
     role = Column(String(20), nullable=False)
     content = Column(Text, nullable=False)
     has_image = Column(Boolean, default=False)
+    image_url = Column(Text, default="")
     created_at = Column(DateTime, default=_utcnow)
 
     chat = relationship("Chat", back_populates="messages")

@@ -157,6 +157,7 @@ class MessageSaveRequest(BaseModel):
     role: str
     content: str
     has_image: bool = False
+    image_url: str = ""
 
 
 class ProjectCreateRequest(BaseModel):
@@ -1039,7 +1040,13 @@ async def list_chats(
             "project_id": c.project_id,
             "updated_at": c.updated_at.isoformat() if c.updated_at else "",
             "messages": [
-                {"id": m.id, "role": m.role, "content": m.content, "has_image": m.has_image}
+                {
+                    "id": m.id,
+                    "role": m.role,
+                    "content": m.content,
+                    "has_image": m.has_image,
+                    "image_url": getattr(m, "image_url", "") or "",
+                }
                 for m in c.messages
             ],
         }
@@ -1057,7 +1064,16 @@ async def get_chat(chat_id: str, user: User = Depends(require_user), db: Session
         "focus": c.focus,
         "project_id": c.project_id,
         "access_role": role,
-        "messages": [{"id": m.id, "role": m.role, "content": m.content, "has_image": m.has_image} for m in c.messages],
+        "messages": [
+            {
+                "id": m.id,
+                "role": m.role,
+                "content": m.content,
+                "has_image": m.has_image,
+                "image_url": getattr(m, "image_url", "") or "",
+            }
+            for m in c.messages
+        ],
     }
 
 
@@ -1134,7 +1150,13 @@ async def save_message(
     chat, role = _get_chat_access(db, chat_id, user)
     if role == "read":
         return JSONResponse(status_code=403, content={"message": "Read-only access to this project."})
-    msg = Message(chat_id=chat.id, role=payload.role, content=payload.content, has_image=payload.has_image)
+    msg = Message(
+        chat_id=chat.id,
+        role=payload.role,
+        content=payload.content,
+        has_image=payload.has_image,
+        image_url=payload.image_url or "",
+    )
     db.add(msg)
     db.flush()
     sync_fts_message(db, user.id, chat.id, msg.id, chat.title, msg.content)
