@@ -13,6 +13,8 @@ from core.providers.base import Provider, friendly_error_message, is_retryable_e
 class GeminiProvider(Provider):
     name = "gemini"
     capabilities = {"vision": True, "audio": True, "files": True}
+    _cached_client = None
+    _cached_key = ""
 
     def _get_client(self, client_override=None):
         if client_override is not None:
@@ -20,7 +22,10 @@ class GeminiProvider(Provider):
         api_key = os.getenv(PROVIDER_ENV_KEYS["gemini"], "").strip()
         if not api_key:
             raise ValueError("Missing GEMINI_API_KEY in .env.")
-        return genai.Client(api_key=api_key)
+        if self._cached_client is None or self._cached_key != api_key:
+            self._cached_client = genai.Client(api_key=api_key)
+            self._cached_key = api_key
+        return self._cached_client
 
     def _build_contents(self, messages: list[dict], attachments: dict) -> list[types.Content]:
         contents: list[types.Content] = []

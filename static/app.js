@@ -744,6 +744,7 @@
     const assistantMsg = { id: Date.now() + 1, role: "model", content: "", incomplete: true };
     chat.messages.push(assistantMsg);
     const assistantRow = appendMessageNode(assistantMsg, chat.messages.length - 1);
+    assistantRow._prose.innerHTML = `<span class="thinking-indicator"><span class="thinking-dot"></span><span>${escapeHtml(t("thinking"))}</span></span>`;
     scrollToBottom();
 
     state.streaming = true;
