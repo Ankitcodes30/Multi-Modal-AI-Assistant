@@ -1294,11 +1294,12 @@ async def view_share(share_id: str, db: Session = Depends(get_db)):
     items_html = []
     for m in messages:
         role = m.get("role", "user")
-        content = html.escape(m.get("content", "")).replace("\n", "<br>")
+        raw_content = m.get("content", "")
+        escaped = html.escape(raw_content)
         if role == "user":
-            items_html.append(f"<div class='msg-row user'><div class='user-chip'>{content}</div></div>")
+            items_html.append(f"<div class='msg-row user'><div class='user-chip'>{escaped.replace(chr(10), '<br>')}</div></div>")
         else:
-            items_html.append(f"<div class='msg-row assistant'><div class='assistant-prose'>{content}</div></div>")
+            items_html.append(f"<div class='msg-row assistant'><div class='assistant-prose' data-md='{escaped}'>{escaped.replace(chr(10), '<br>')}</div></div>")
 
     page = f"""<!DOCTYPE html>
 <html lang="en" data-theme="dark">
@@ -1306,11 +1307,12 @@ async def view_share(share_id: str, db: Session = Depends(get_db)):
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{html.escape(share.title)} - {html.escape(APP_NAME)}</title>
+  <link rel="stylesheet" href="/static/vendor/github-dark.min.css" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body class="share-body">
   <header class="topbar">
-    <div class="topbar-left"><span class="brand-name">{html.escape(APP_NAME)}</span></div>
+    <div class="topbar-left"><img class="brand-logo" src="/static/logo.png" alt="{html.escape(APP_NAME)}" /></div>
     <div class="topbar-right"><span class="muted-label">Read-only snapshot</span></div>
   </header>
   <main class="share-scroll">
@@ -1319,6 +1321,21 @@ async def view_share(share_id: str, db: Session = Depends(get_db)):
       <div class="messages-list">{"".join(items_html)}</div>
     </div>
   </main>
+  <script src="/static/vendor/marked.min.js"></script>
+  <script src="/static/vendor/purify.min.js"></script>
+  <script src="/static/vendor/highlight.min.js"></script>
+  <script>
+    if (window.marked) {{
+      window.marked.setOptions({{ breaks: true, gfm: true }});
+      document.querySelectorAll(".assistant-prose[data-md]").forEach((el) => {{
+        const dirty = window.marked.parse(el.getAttribute("data-md") || "");
+        el.innerHTML = window.DOMPurify ? window.DOMPurify.sanitize(dirty) : dirty;
+        el.querySelectorAll("pre code").forEach((code) => {{
+          if (window.hljs) window.hljs.highlightElement(code);
+        }});
+      }});
+    }}
+  </script>
 </body>
 </html>"""
     return HTMLResponse(content=page)
