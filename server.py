@@ -817,13 +817,56 @@ def _refine_image_prompt(
 
 
 DIAGRAM_INTENT_RE = re.compile(
-    r"\b(flowchart|flow\s*chart|diagram|timeline|mind\s*map|architecture|workflow|roadmap|sequence|hierarchy)\b",
+    r"\b(flowchart|flow\s*chart|diagram|timeline|mind\s*map|architecture|workflow|roadmap|sequence|hierarchy|infographic|cheatsheet|cheat\s*sheet|visual\s*summary|comparison|notes)\b",
     re.IGNORECASE,
 )
 
 
+def _render_local_diagram_png(title: str, steps: list[str]) -> bytes:
+    """Render a crisp, high-contrast flowchart PNG locally with Pillow (zero external dependency)."""
+    import io
+    from PIL import Image, ImageDraw, ImageFont
+
+    width = 900
+    pad = 40
+    box_h = 64
+    gap = 28
+    height = max(360, 120 + len(steps) * (box_h + gap))
+    img = Image.new("RGB", (width, height), "#0E0F11")
+    draw = ImageDraw.Draw(img)
+
+    try:
+        font_title = ImageFont.truetype("arial.ttf", 24)
+        font_body = ImageFont.truetype("arial.ttf", 17)
+    except Exception:
+        font_title = ImageFont.load_default()
+        font_body = ImageFont.load_default()
+
+    draw.text((pad, 28), title[:60], fill="#ECECEC", font=font_title)
+    y = 84
+    for idx, step in enumerate(steps[:10]):
+        draw.rounded_rectangle(
+            [pad, y, width - pad, y + box_h],
+            radius=10,
+            fill="#16181B",
+            outline="#5B7CFA" if idx == 0 else "#2A2D32",
+            width=2,
+        )
+        label = f"{idx + 1}. {step[:78]}"
+        draw.text((pad + 18, y + 20), label, fill="#ECECEC", font=font_body)
+        if idx < len(steps[:10]) - 1:
+            cx = width // 2
+            draw.line([(cx, y + box_h), (cx, y + box_h + gap)], fill="#5B7CFA", width=2)
+            draw.polygon([(cx - 6, y + box_h + gap - 8), (cx + 6, y + box_h + gap - 8), (cx, y + box_h + gap)], fill="#5B7CFA")
+        y += box_h + gap
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def _generate_diagram_image(prompt: str, history: list[dict]) -> Optional[bytes]:
-    """Generate a crisp PNG diagram/flowchart via Gemini Mermaid + mermaid.ink."""
+    """Generate a crisp PNG diagram/flowchart via Gemini Mermaid + mermaid.ink, with local Pillow fallback."""
     gemini_prov = get_provider("gemini")
     if not gemini_prov.is_available():
         return None
@@ -860,17 +903,26 @@ def _generate_diagram_image(prompt: str, history: list[dict]) -> Optional[bytes]
                     break
             except Exception:
                 continue
-        if not mermaid_code:
-            return None
 
-        b64 = base64.urlsafe_b64encode(mermaid_code.encode("utf-8")).decode("ascii")
-        r = httpx.get(
-            f"https://mermaid.ink/img/{b64}?type=png&bgColor=0E0F11&theme=dark",
-            follow_redirects=True,
-            timeout=20.0,
-        )
-        if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") and r.content:
-            return r.content
+        if mermaid_code:
+            b64 = base64.urlsafe_b64encode(mermaid_code.encode("utf-8")).decode("ascii")
+            try:
+                r = httpx.get(
+                    f"https://mermaid.ink/img/{b64}?type=png&bgColor=0E0F11&theme=dark",
+                    follow_redirects=True,
+                    timeout=20.0,
+                )
+                if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") and r.content:
+                    return r.content
+            except Exception:
+                pass
+
+            # Local Pillow fallback: extract node labels from Mermaid or lines
+            labels = re.findall(r'\["([^"]+)"\]', mermaid_code)
+            if not labels:
+                labels = [ln.strip("-* ") for ln in mermaid_code.splitlines() if ln.strip()][:8]
+            if labels:
+                return _render_local_diagram_png(prompt[:55], labels)
     except Exception:
         return None
     return None
