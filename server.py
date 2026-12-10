@@ -1174,11 +1174,14 @@ async def update_chat(
         chat.pinned = payload.pinned
     if payload.focus is not None:
         chat.focus = payload.focus
-    if payload.project_id is not None:
-        _p, prole = _get_project_access(db, payload.project_id, user)
-        if prole == "read":
-            return JSONResponse(status_code=403, content={"message": "Read-only access to this project."})
-        chat.project_id = payload.project_id
+    if "project_id" in payload.model_fields_set:
+        if payload.project_id is None or payload.project_id == 0:
+            chat.project_id = None
+        else:
+            _p, prole = _get_project_access(db, payload.project_id, user)
+            if prole == "read":
+                return JSONResponse(status_code=403, content={"message": "Read-only access to this project."})
+            chat.project_id = payload.project_id
     db.commit()
     return {"ok": True}
 
@@ -1315,6 +1318,24 @@ async def upload_project_file(
     db.commit()
     db.refresh(pf)
     return {"id": pf.id, "filename": pf.filename}
+
+
+@app.delete("/api/projects/{project_id}/files/{file_id}", dependencies=[Depends(verify_csrf)])
+async def delete_project_file(
+    project_id: int,
+    file_id: int,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    proj, role = _get_project_access(db, project_id, user)
+    if role == "read":
+        return JSONResponse(status_code=403, content={"message": "Read-only access to this project."})
+    pf = db.query(ProjectFile).filter(ProjectFile.id == file_id, ProjectFile.project_id == proj.id).first()
+    if not pf:
+        raise HTTPException(status_code=404, detail="Not found.")
+    db.delete(pf)
+    db.commit()
+    return {"ok": True}
 
 
 @app.post("/api/projects/{project_id}/members", dependencies=[Depends(verify_csrf)])

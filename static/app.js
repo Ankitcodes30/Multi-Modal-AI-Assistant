@@ -508,7 +508,16 @@
       btn.className = "chat-item-btn";
       btn.textContent = p.name;
       btn.addEventListener("click", () => selectProject(p.id));
-      row.appendChild(btn);
+      const moreBtn = document.createElement("button");
+      moreBtn.type = "button";
+      moreBtn.className = "chat-more-btn";
+      moreBtn.setAttribute("aria-label", t("manage"));
+      moreBtn.innerHTML = ICONS.dots;
+      moreBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openProjectModal(p);
+      });
+      row.append(btn, moreBtn);
       projList.appendChild(row);
     });
   }
@@ -545,9 +554,12 @@
   function openChatContextMenu(chat, anchor) {
     state.ctxTargetChatId = chat.id;
     el("ctx-pin").textContent = chat.pinned ? t("unpin") : t("pin");
+    const writableProjects = state.projects.filter((p) => p.my_role !== "read");
+    el("ctx-move-project").classList.toggle("hidden", !state.user || writableProjects.length === 0);
+    el("ctx-remove-project").classList.toggle("hidden", !state.user || !chat.project_id);
     const menu = el("chat-ctx-menu");
     const rect = anchor.getBoundingClientRect();
-    menu.style.top = `${Math.min(rect.bottom + 4, window.innerHeight - 160)}px`;
+    menu.style.top = `${Math.min(rect.bottom + 4, window.innerHeight - 200)}px`;
     menu.style.left = `${Math.min(rect.left, window.innerWidth - 180)}px`;
     menu.classList.remove("hidden");
   }
@@ -557,7 +569,17 @@
     const chat = getActiveChat();
     const list = el("messages-list");
     const empty = el("empty-state");
+    const hub = el("project-hub");
     list.innerHTML = "";
+    if (!chat && state.activeProjectId) {
+      empty.classList.add("hidden");
+      if (hub) {
+        renderProjectHub();
+        hub.classList.remove("hidden");
+      }
+      return;
+    }
+    if (hub) hub.classList.add("hidden");
     if (!chat || chat.messages.length === 0) {
       empty.classList.remove("hidden");
       return;
@@ -665,8 +687,22 @@
 
     if (!prompt && !imgItems.length && !fileItems.length && !audioItem) return;
 
-    const chat = getActiveChat();
-    if (!chat) return;
+    const activeProj = state.activeProjectId
+      ? state.projects.find((p) => p.id === state.activeProjectId)
+      : null;
+    if (activeProj && activeProj.my_role === "read") {
+      showError(t("read_only_badge"));
+      return;
+    }
+
+    let chat = getActiveChat();
+    if (!chat) {
+      await createNewChat(false);
+      chat = getActiveChat();
+      if (!chat) return;
+      el("project-hub")?.classList.add("hidden");
+      renderSidebar();
+    }
 
     const isImageGenPrompt =
       !fileItems.length &&
@@ -1567,16 +1603,80 @@
   }
 
   // ---------------- Projects & Share ----------------
+  function renderProjectFiles(project, container) {
+    const canEdit = project.my_role !== "read";
+    const files = project.files || [];
+    container.innerHTML = "";
+    if (!files.length) {
+      container.innerHTML = `<div class="muted-label">-</div>`;
+      return;
+    }
+    files.forEach((f) => {
+      const row = document.createElement("div");
+      row.className = "project-file-row";
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = f.filename;
+      row.appendChild(nameSpan);
+      if (canEdit) {
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "text-btn";
+        delBtn.textContent = "×";
+        delBtn.setAttribute("aria-label", t("delete"));
+        delBtn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const res = await apiFetch(`/api/projects/${project.id}/files/${f.id}`, { method: "DELETE" });
+          if (res.ok) {
+            project.files = project.files.filter((x) => x.id !== f.id);
+            if (state.activeProjectId === project.id) renderProjectHub();
+          }
+        });
+        row.appendChild(delBtn);
+      }
+      container.appendChild(row);
+    });
+  }
+
+  function renderProjectHub() {
+    const proj = state.projects.find((p) => p.id === state.activeProjectId);
+    if (!proj) return;
+    const canEdit = proj.my_role !== "read";
+    el("project-hub-title").textContent = proj.name + (proj.my_role === "read" ? ` (${t("read_only_badge")})` : "");
+    el("project-hub-add-file").classList.toggle("hidden", !canEdit);
+    renderProjectFiles(proj, el("project-hub-files"));
+    el("project-hub-inst").textContent = (proj.instructions || "").trim() || t("project_no_instructions");
+
+    const chatsWrap = el("project-hub-chats");
+    chatsWrap.innerHTML = "";
+    const projChats = state.chats.filter((c) => c.project_id === proj.id);
+    if (!projChats.length) {
+      chatsWrap.innerHTML = `<div class="muted-label">${escapeHtml(t("project_no_chats"))}</div>`;
+      return;
+    }
+    projChats.forEach((c) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "project-hub-chat-row";
+      const title = document.createElement("span");
+      title.className = "project-hub-chat-title";
+      title.textContent = c.title || t("new_chat");
+      const meta = document.createElement("span");
+      meta.className = "project-hub-chat-meta";
+      const msgCount = (c.messages || []).length;
+      meta.textContent = `${msgCount} ${msgCount === 1 ? "msg" : "msgs"}`;
+      btn.append(title, meta);
+      btn.addEventListener("click", () => {
+        state.activeChatId = c.id;
+        renderSidebar();
+        renderActiveChat();
+      });
+      chatsWrap.appendChild(btn);
+    });
+  }
+
   function selectProject(projectId) {
     state.activeProjectId = projectId;
-    const proj = state.projects.find((p) => p.id === projectId);
-    if (proj) {
-      const roleNote = proj.my_role === "read" ? ` (${t("read_only_badge")})` : "";
-      el("project-banner-name").textContent = `${proj.name}${roleNote}`;
-      el("project-banner").classList.remove("hidden");
-      const projChats = state.chats.filter((c) => c.project_id === projectId);
-      if (projChats.length) state.activeChatId = projChats[0].id;
-    }
+    state.activeChatId = null;
     renderSidebar();
     renderActiveChat();
   }
@@ -1637,11 +1737,8 @@
     const isOwner = !project || project.my_role === "owner";
     el("project-delete-btn").classList.toggle("hidden", !project || !isOwner);
     el("project-save-btn").classList.toggle("hidden", Boolean(project && project.my_role === "read"));
-    el("project-files-section").classList.toggle("hidden", !project);
     el("project-members-section").classList.toggle("hidden", !project);
     if (project) {
-      el("project-files-list").innerHTML =
-        (project.files || []).map((f) => `<div>${escapeHtml(f.filename)}</div>`).join("") || "-";
       renderProjectMembers(project);
     }
     el("project-modal").classList.remove("hidden");
@@ -1791,7 +1888,7 @@
   }
 
   function closeAllModals() {
-    ["settings-modal", "auth-modal", "project-modal", "share-modal", "search-modal", "help-modal", "shortcuts-modal", "about-modal", "image-drawer", "image-viewer-modal"].forEach(
+    ["settings-modal", "auth-modal", "project-modal", "move-project-modal", "share-modal", "search-modal", "help-modal", "shortcuts-modal", "about-modal", "image-drawer", "image-viewer-modal"].forEach(
       (id) => el(id).classList.add("hidden")
     );
     el("account-menu").classList.add("hidden");
@@ -1802,7 +1899,10 @@
   function bindEvents() {
     el("sidebar-toggle").addEventListener("click", toggleSidebar);
     el("sidebar-backdrop").addEventListener("click", closeSidebar);
-    el("new-chat-btn").addEventListener("click", () => createNewChat(true));
+    el("new-chat-btn").addEventListener("click", () => {
+      state.activeProjectId = null;
+      createNewChat(true);
+    });
     el("search-open-btn").addEventListener("click", openSearchModal);
     el("search-close").addEventListener("click", () => el("search-modal").classList.add("hidden"));
     el("search-modal-input").addEventListener("input", scheduleSearch);
@@ -2064,7 +2164,6 @@
         } else if (act === "signout") {
           await apiFetch("/api/auth/logout", { method: "POST" });
           state.activeProjectId = null;
-          el("project-banner").classList.add("hidden");
           await refreshAuthAndData();
         }
       });
@@ -2136,6 +2235,51 @@
         renderSidebar();
       }
     });
+    el("ctx-move-project").addEventListener("click", () => {
+      const chat = state.chats.find((x) => x.id === state.ctxTargetChatId);
+      if (!chat) return;
+      const list = el("move-project-list");
+      list.innerHTML = "";
+      state.projects
+        .filter((p) => p.my_role !== "read")
+        .forEach((p) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn-secondary full-width";
+          btn.textContent = p.name + (chat.project_id === p.id ? " ✓" : "");
+          btn.addEventListener("click", async () => {
+            const res = await apiFetch(`/api/chats/${chat.id}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ project_id: p.id }),
+            });
+            if (res.ok) {
+              chat.project_id = p.id;
+              el("move-project-modal").classList.add("hidden");
+              renderSidebar();
+              renderActiveChat();
+            }
+          });
+          list.appendChild(btn);
+        });
+      el("move-project-modal").classList.remove("hidden");
+    });
+    el("move-project-close").addEventListener("click", () => el("move-project-modal").classList.add("hidden"));
+    el("ctx-remove-project").addEventListener("click", async () => {
+      const chat = state.chats.find((x) => x.id === state.ctxTargetChatId);
+      if (!chat) return;
+      const res = await apiFetch(`/api/chats/${chat.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project_id: null }),
+      });
+      if (res.ok) {
+        chat.project_id = null;
+        if (state.activeChatId === chat.id && state.activeProjectId) state.activeChatId = null;
+        renderSidebar();
+        renderActiveChat();
+      }
+    });
     el("ctx-share").addEventListener("click", () => shareActiveChat(state.ctxTargetChatId));
     el("ctx-delete").addEventListener("click", async () => {
       const id = state.ctxTargetChatId;
@@ -2152,14 +2296,18 @@
 
     // Projects
     el("new-project-btn").addEventListener("click", () => openProjectModal(null));
-    el("project-manage-btn").addEventListener("click", () => {
+    el("project-hub-manage").addEventListener("click", () => {
       const p = state.projects.find((x) => x.id === state.activeProjectId);
       if (p) openProjectModal(p);
     });
-    el("project-exit-btn").addEventListener("click", () => {
-      state.activeProjectId = null;
-      el("project-banner").classList.add("hidden");
-      renderSidebar();
+    el("project-hub-inst-card").addEventListener("click", () => {
+      const p = state.projects.find((x) => x.id === state.activeProjectId);
+      if (p) openProjectModal(p);
+    });
+    el("project-hub-add-file").addEventListener("click", () => {
+      if (!state.activeProjectId) return;
+      state.editingProjectId = state.activeProjectId;
+      el("project-file-upload").click();
     });
     el("project-close").addEventListener("click", () => el("project-modal").classList.add("hidden"));
     el("project-save-btn").addEventListener("click", async () => {
@@ -2189,12 +2337,10 @@
       await apiFetch(`/api/projects/${state.editingProjectId}`, { method: "DELETE" });
       if (state.activeProjectId === state.editingProjectId) {
         state.activeProjectId = null;
-        el("project-banner").classList.add("hidden");
       }
       el("project-modal").classList.add("hidden");
       await refreshAuthAndData();
     });
-    el("project-add-file-btn").addEventListener("click", () => el("project-file-upload").click());
     el("project-file-upload").addEventListener("change", async (e) => {
       const file = e.target.files?.[0];
       if (!file || !state.editingProjectId) return;
@@ -2207,7 +2353,7 @@
         const p = state.projects.find((x) => x.id === state.editingProjectId);
         if (p) {
           p.files.push(data);
-          el("project-files-list").innerHTML = p.files.map((f) => `<div>${escapeHtml(f.filename)}</div>`).join("");
+          if (state.activeProjectId === p.id) renderProjectHub();
         }
       }
       e.target.value = "";

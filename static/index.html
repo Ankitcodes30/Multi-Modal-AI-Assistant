@@ -163,15 +163,6 @@
           </div>
         </div>
 
-        <!-- Active Project Banner -->
-        <div id="project-banner" class="project-banner hidden">
-          <span id="project-banner-name"></span>
-          <div class="project-banner-actions">
-            <button id="project-manage-btn" class="text-btn" type="button" data-i18n="manage"></button>
-            <button id="project-exit-btn" class="text-btn" type="button" data-i18n="exit_project"></button>
-          </div>
-        </div>
-
         <!-- Scrollable Chat Canvas -->
         <div id="chat-scroll" class="chat-scroll">
           <div class="chat-canvas">
@@ -179,6 +170,36 @@
               <h1 id="empty-brand" class="empty-brand"></h1>
               <div id="suggestion-grid" class="suggestion-grid"></div>
             </div>
+            <section id="project-hub" class="project-hub hidden" aria-label="Project workspace">
+              <div class="project-hub-header">
+                <div class="project-hub-title-row">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                  <h1 id="project-hub-title" class="project-hub-title"></h1>
+                </div>
+                <button id="project-hub-manage" class="icon-btn" type="button" aria-label="Project options">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+                </button>
+              </div>
+              <div class="project-hub-cards">
+                <div class="project-hub-card">
+                  <div class="project-hub-card-head">
+                    <span data-i18n="attached_files"></span>
+                    <button id="project-hub-add-file" class="text-btn accent" type="button" data-i18n="add_file"></button>
+                  </div>
+                  <div id="project-hub-files" class="project-hub-card-body"></div>
+                </div>
+                <div id="project-hub-inst-card" class="project-hub-card project-hub-card-clickable" role="button" tabindex="0">
+                  <div class="project-hub-card-head">
+                    <span data-i18n="project_instructions"></span>
+                  </div>
+                  <div id="project-hub-inst" class="project-hub-card-body"></div>
+                </div>
+              </div>
+              <div class="project-hub-chats-section">
+                <div class="project-hub-chats-head" data-i18n="project_chats"></div>
+                <div id="project-hub-chats" class="project-hub-chats-list"></div>
+              </div>
+            </section>
             <div id="messages-list" class="messages-list"></div>
           </div>
         </div>
@@ -271,8 +292,21 @@
   <div id="chat-ctx-menu" class="popover-menu ctx-menu hidden" role="menu">
     <button id="ctx-pin" class="menu-item" type="button"></button>
     <button id="ctx-rename" class="menu-item" type="button" data-i18n="rename"></button>
+    <button id="ctx-move-project" class="menu-item" type="button" data-i18n="move_to_project"></button>
+    <button id="ctx-remove-project" class="menu-item hidden" type="button" data-i18n="remove_from_project"></button>
     <button id="ctx-share" class="menu-item" type="button" data-i18n="share"></button>
     <button id="ctx-delete" class="menu-item danger" type="button" data-i18n="delete"></button>
+  </div>
+
+  <!-- Move to Project Modal -->
+  <div id="move-project-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <span data-i18n="move_to_project"></span>
+        <button id="move-project-close" class="icon-btn" type="button" data-i18n-aria="close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
+      <div id="move-project-list" class="modal-body modal-stack"></div>
+    </div>
   </div>
 
   <!-- Search Modal (max-width 560px) -->
@@ -466,12 +500,7 @@
         <input id="project-name-input" class="field-input" type="text" />
         <label class="field-label" for="project-inst-input" data-i18n="project_instructions"></label>
         <textarea id="project-inst-input" class="field-input" rows="3"></textarea>
-        <div id="project-files-section" class="hidden">
-          <label class="field-label" data-i18n="attached_files"></label>
-          <div id="project-files-list" class="project-files-list"></div>
-          <input id="project-file-upload" type="file" accept=".pdf,.txt,.docx,.csv" class="hidden" />
-          <button id="project-add-file-btn" class="btn-secondary btn-sm" type="button" data-i18n="add_file"></button>
-        </div>
+        <input id="project-file-upload" type="file" accept=".pdf,.txt,.docx,.csv" class="hidden" />
         <div id="project-members-section" class="hidden modal-stack">
           <label class="field-label" data-i18n="project_members"></label>
           <div id="project-members-list" class="project-members-list"></div>

@@ -158,5 +158,11 @@
   "err_webcam_denied": "Webcam permission denied.",
   "err_clipboard": "Clipboard permission denied.",
   "err_no_share": "Nothing to share in this chat.",
-  "err_no_vision": "Selected model does not support images."
+  "err_no_vision": "Selected model does not support images.",
+  "project_chats": "Project chats",
+  "project_no_chats": "No chats in this project yet. Start one below!",
+  "project_no_instructions": "Click to add custom instructions for this project...",
+  "move_to_project": "Move to project",
+  "remove_from_project": "Remove from project",
+  "role_owner": "Owner"
 }
