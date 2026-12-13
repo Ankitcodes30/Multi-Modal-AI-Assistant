@@ -19,6 +19,9 @@ Percepta is a full-stack **Multi-Modal AI Assistant & Collaborative Workspace** 
   - **gTTS** text-to-speech playback with automatic English/Hindi (Devanagari) detection and markdown stripping.
 - **Document Processing (`core/files.py`):**
   - Extract text from **PDF**, **DOCX**, **TXT**, and **CSV** files (up to 10 MB per file, max 5 attachments per message).
+- **YouTube Question & Topic Navigator (`core/youtube.py`):**
+  - Paste any educational YouTube lecture URL and search by **Question Number** (e.g., `Question 30`, `Q5`) or **Topic** (e.g., `Binary Search`).
+  - Fetches video transcripts via `youtube-transcript-api` (with persistent disk caching in `data/yt_cache/`), builds a chronological question index using Gemini, and jumps the embedded YouTube player directly to the matching timestamp.
 - **ChatGPT-Style Projects & Team Collaboration:**
   - Dedicated **Project Hub** workspace with custom instructions, attached reference files (add/delete), project chat list, and direct chat creation from the composer.
   - Move existing chats into or out of projects from the chat context menu (`PATCH /api/chats/{chat_id}`).
@@ -48,6 +51,7 @@ Multi-Modal_AI_Assistant/
 │   ├── router.py             # Focus auto-router
 │   ├── vision.py             # OpenCV & Pillow image transforms/metadata
 │   ├── voice.py              # Markdown stripping & gTTS synthesis
+│   ├── youtube.py            # YouTube transcript & AI question/topic navigator
 │   └── providers/            # Gemini, OpenAI, Anthropic provider adapters
 ├── static/
 │   ├── index.html            # Main SPA layout & modals

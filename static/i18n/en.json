@@ -164,5 +164,12 @@
   "project_no_instructions": "Click to add custom instructions for this project...",
   "move_to_project": "Move to project",
   "remove_from_project": "Remove from project",
-  "role_owner": "Owner"
+  "role_owner": "Owner",
+  "yt_navigator": "YouTube Navigator",
+  "yt_url_label": "YouTube lecture URL",
+  "yt_url_placeholder": "https://www.youtube.com/watch?v=...",
+  "yt_query_placeholder": "Question no. or topic (e.g. Question 30, Binary Search)",
+  "yt_find_btn": "Find",
+  "yt_searching": "Analyzing video transcript...",
+  "yt_not_found": "No matching question or topic found in transcript."
 }

@@ -53,6 +53,7 @@ from core.auth import (
 )
 from core.db import delete_fts_chat, get_db, init_db, sync_fts_chat_title, sync_fts_message
 from core.files import extract_text_from_file
+from core.youtube import extract_video_id, fetch_transcript, find_question_timestamps
 from core.history import build_history
 from core.models import Chat, Message, Project, ProjectFile, ProjectMember, Share, UploadedFile, User, UserSettings
 from core.personas import FOCUS_OPTIONS, SUGGESTION_CARDS, get_system_instruction
@@ -103,6 +104,11 @@ class ImageGenRequest(BaseModel):
     provider: str = DEFAULT_PROVIDER
     history: list[dict] = []
     source_image_data_url: Optional[str] = None
+
+
+class YouTubeNavigateRequest(BaseModel):
+    url: str
+    query: str
 
 
 class SignupRequest(BaseModel):
@@ -763,6 +769,24 @@ async def transcribe_audio_endpoint(audio: UploadFile = File(...)):
         return {"text": transcript}
     except Exception:
         return JSONResponse(status_code=500, content={"message": "Could not transcribe audio."})
+
+
+@app.post("/api/youtube/navigate", dependencies=[Depends(verify_csrf)])
+async def youtube_navigate_endpoint(payload: YouTubeNavigateRequest):
+    try:
+        video_id = extract_video_id(payload.url)
+        segments = fetch_transcript(video_id)
+        gemini_prov = get_provider("gemini")
+        result = find_question_timestamps(segments, payload.query, gemini_provider=gemini_prov, video_id=video_id)
+        return {
+            "video_id": video_id,
+            "query": payload.query.strip(),
+            **result,
+        }
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"message": str(exc)})
+    except Exception:
+        return JSONResponse(status_code=500, content={"message": "Failed to analyze YouTube video."})
 
 
 def _refine_image_prompt(

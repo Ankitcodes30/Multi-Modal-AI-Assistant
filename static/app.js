@@ -1192,7 +1192,7 @@
   function addFiles(fileList) {
     const maxCount = state.config?.max_attachments || 5;
     const maxBytes = state.config?.max_file_bytes || 10 * 1024 * 1024;
-    const currentCount = state.attachments.images.length + state.attachments.files.length + (state.attachments.audio ? 1 : 0);
+    let currentCount = state.attachments.images.length + state.attachments.files.length + (state.attachments.audio ? 1 : 0);
 
     for (const file of fileList) {
       if (currentCount + 1 > maxCount) {
@@ -1221,9 +1221,11 @@
           contrast: 1.0,
         };
         state.attachments.images.push(item);
+        currentCount++;
         openImageDrawer(item.id);
       } else {
         state.attachments.files.push({ id: "file_" + Date.now() + "_" + Math.random().toString(36).slice(2, 5), file });
+        currentCount++;
       }
     }
     renderAttachmentBar();
@@ -1888,7 +1890,7 @@
   }
 
   function closeAllModals() {
-    ["settings-modal", "auth-modal", "project-modal", "move-project-modal", "share-modal", "search-modal", "help-modal", "shortcuts-modal", "about-modal", "image-drawer", "image-viewer-modal"].forEach(
+    ["settings-modal", "auth-modal", "project-modal", "move-project-modal", "yt-nav-modal", "share-modal", "search-modal", "help-modal", "shortcuts-modal", "about-modal", "image-drawer", "image-viewer-modal"].forEach(
       (id) => el(id).classList.add("hidden")
     );
     el("account-menu").classList.add("hidden");
@@ -1941,6 +1943,33 @@
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         handleSend();
+      }
+    });
+    promptInput.addEventListener("paste", (e) => {
+      const cd = e.clipboardData;
+      if (!cd) return;
+      const pastedImages = [];
+      if (cd.items) {
+        for (const item of cd.items) {
+          if (item.kind === "file" && item.type.startsWith("image/")) {
+            const blob = item.getAsFile();
+            if (blob) {
+              const ext = (blob.type.split("/")[1] || "png").replace("jpeg", "jpg");
+              const name = blob.name && blob.name !== "image.png"
+                ? blob.name
+                : `pasted-image-${Date.now()}.${ext}`;
+              pastedImages.push(new File([blob], name, { type: blob.type || "image/png" }));
+            }
+          }
+        }
+      } else if (cd.files?.length) {
+        for (const f of cd.files) {
+          if (f.type.startsWith("image/")) pastedImages.push(f);
+        }
+      }
+      if (pastedImages.length) {
+        if (!cd.getData("text/plain")) e.preventDefault();
+        addFiles(pastedImages);
       }
     });
 
@@ -2357,6 +2386,78 @@
         }
       }
       e.target.value = "";
+    });
+
+    // YouTube Question Navigator
+    function setYouTubePlayer(videoId, startSec) {
+      el("yt-player-frame").src = `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?start=${Math.max(0, startSec)}&autoplay=1`;
+      el("yt-player-wrap").classList.remove("hidden");
+    }
+
+    async function runYouTubeSearch() {
+      const url = el("yt-url-input").value.trim();
+      const query = el("yt-query-input").value.trim();
+      if (!url || !query) return;
+      const statusEl = el("yt-nav-status");
+      const listEl = el("yt-matches-list");
+      statusEl.textContent = t("yt_searching");
+      statusEl.classList.remove("hidden");
+      listEl.innerHTML = "";
+      el("yt-find-btn").disabled = true;
+      try {
+        const res = await apiFetch("/api/youtube/navigate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url, query }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          statusEl.textContent = data.message || t("err_network");
+          return;
+        }
+        if (!data.found || !(data.matches || []).length) {
+          statusEl.textContent = data.summary || t("yt_not_found");
+          setYouTubePlayer(data.video_id, 0);
+          return;
+        }
+        statusEl.textContent = data.summary || "";
+        statusEl.classList.toggle("hidden", !data.summary);
+        setYouTubePlayer(data.video_id, data.matches[0].start_seconds);
+        data.matches.forEach((m) => {
+          const card = document.createElement("button");
+          card.type = "button";
+          card.className = "yt-match-card";
+          const timeSpan = document.createElement("span");
+          timeSpan.className = "yt-match-time";
+          timeSpan.textContent = `▶ ${m.timestamp}`;
+          const labelSpan = document.createElement("span");
+          labelSpan.className = "yt-match-label";
+          labelSpan.textContent = m.label || query;
+          card.append(timeSpan, labelSpan);
+          card.addEventListener("click", () => setYouTubePlayer(data.video_id, m.start_seconds));
+          listEl.appendChild(card);
+        });
+      } catch (_err) {
+        statusEl.textContent = t("err_network");
+      } finally {
+        el("yt-find-btn").disabled = false;
+      }
+    }
+
+    el("yt-nav-open-btn").addEventListener("click", () => {
+      el("yt-nav-modal").classList.remove("hidden");
+      el("yt-url-input").focus();
+    });
+    el("yt-nav-close").addEventListener("click", () => {
+      el("yt-nav-modal").classList.add("hidden");
+      el("yt-player-frame").src = "";
+    });
+    el("yt-find-btn").addEventListener("click", runYouTubeSearch);
+    el("yt-query-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        runYouTubeSearch();
+      }
     });
 
     // Share modal

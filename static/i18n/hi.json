@@ -164,5 +164,12 @@
   "project_no_instructions": "इस प्रोजेक्ट के लिए कस्टम निर्देश जोड़ने के लिए क्लिक करें...",
   "move_to_project": "प्रोजेक्ट में ले जाएं",
   "remove_from_project": "प्रोजेक्ट से हटाएं",
-  "role_owner": "मालिक"
+  "role_owner": "मालिक",
+  "yt_navigator": "YouTube नेविगेटर",
+  "yt_url_label": "YouTube लेक्चर लिंक",
+  "yt_url_placeholder": "https://www.youtube.com/watch?v=...",
+  "yt_query_placeholder": "प्रश्न संख्या या टॉपिक (जैसे Question 30, Binary Search)",
+  "yt_find_btn": "खोजें",
+  "yt_searching": "वीडियो ट्रांसक्रिप्ट का विश्लेषण हो रहा है...",
+  "yt_not_found": "ट्रांसक्रिप्ट में यह प्रश्न या टॉपिक नहीं मिला।"
 }

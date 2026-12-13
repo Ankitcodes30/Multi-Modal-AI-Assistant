@@ -41,6 +41,10 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             <span data-i18n="new_chat"></span>
           </button>
+          <button id="yt-nav-open-btn" class="btn-secondary full-width" type="button">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            <span data-i18n="yt_navigator"></span>
+          </button>
         </div>
 
         <div class="sidebar-scroll">
@@ -306,6 +310,29 @@
         <button id="move-project-close" class="icon-btn" type="button" data-i18n-aria="close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
       <div id="move-project-list" class="modal-body modal-stack"></div>
+    </div>
+  </div>
+
+  <!-- YouTube Question Navigator Modal -->
+  <div id="yt-nav-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-yt">
+      <div class="modal-header">
+        <span data-i18n="yt_navigator"></span>
+        <button id="yt-nav-close" class="icon-btn" type="button" data-i18n-aria="close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
+      <div class="modal-body modal-stack">
+        <label class="field-label" for="yt-url-input" data-i18n="yt_url_label"></label>
+        <input id="yt-url-input" class="field-input" type="url" data-i18n-placeholder="yt_url_placeholder" />
+        <div class="yt-query-row">
+          <input id="yt-query-input" class="field-input" type="text" data-i18n-placeholder="yt_query_placeholder" />
+          <button id="yt-find-btn" class="btn-primary" type="button" data-i18n="yt_find_btn"></button>
+        </div>
+        <div id="yt-nav-status" class="muted-label hidden"></div>
+        <div id="yt-player-wrap" class="yt-player-wrap hidden">
+          <iframe id="yt-player-frame" title="YouTube Lecture Player" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+        </div>
+        <div id="yt-matches-list" class="yt-matches-list"></div>
+      </div>
     </div>
   </div>
 

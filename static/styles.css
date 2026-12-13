@@ -1662,6 +1662,75 @@ mark {
   max-width: 380px;
 }
 
+.modal-yt {
+  max-width: 680px;
+}
+
+.yt-query-row {
+  display: flex;
+  gap: 8px;
+}
+
+.yt-query-row .field-input {
+  flex: 1;
+}
+
+.yt-player-wrap {
+  position: relative;
+  width: 100%;
+  padding-top: 56.25%;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #000;
+}
+
+.yt-player-wrap iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.yt-matches-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.yt-match-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  color: var(--text);
+}
+
+.yt-match-card:hover {
+  border-color: var(--accent, #6e7bf2);
+}
+
+.yt-match-time {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent, #6e7bf2);
+  white-space: nowrap;
+}
+
+.yt-match-label {
+  flex: 1;
+  font-size: 13px;
+}
+
 @media (max-width: 700px) {
   .project-hub-cards {
     grid-template-columns: 1fr;
