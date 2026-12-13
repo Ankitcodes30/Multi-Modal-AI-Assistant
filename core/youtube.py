@@ -115,18 +115,29 @@ def fetch_transcript(video_id: str) -> list[dict]:
     return segments
 
 
-def _compact_transcript(segments: list[dict], max_chars: int = 180000) -> str:
-    """Format transcript segments into compact [MM:SS | SEC] lines within a char budget."""
+def _chunk_transcript(segments: list[dict], chunk_chars: int = 150000) -> list[str]:
+    """Split full transcript into [MM:SS|SEC] chunks covering 100% of long videos."""
+    chunks: list[str] = []
     lines: list[str] = []
     used = 0
     for seg in segments:
         sec = int(seg["start"])
         line = f"[{format_timestamp(sec)}|{sec}] {seg['text']}"
-        if used + len(line) + 1 > max_chars:
-            break
+        if lines and used + len(line) + 1 > chunk_chars:
+            chunks.append("\n".join(lines))
+            lines = []
+            used = 0
         lines.append(line)
         used += len(line) + 1
-    return "\n".join(lines)
+    if lines:
+        chunks.append("\n".join(lines))
+    return chunks
+
+
+def _compact_transcript(segments: list[dict], max_chars: int = 180000) -> str:
+    """Format transcript segments into compact [MM:SS | SEC] lines within a char budget."""
+    chunks = _chunk_transcript(segments, chunk_chars=max_chars)
+    return chunks[0] if chunks else ""
 
 
 def _fallback_keyword_search(segments: list[dict], query: str) -> list[dict]:
@@ -163,40 +174,56 @@ def _fallback_keyword_search(segments: list[dict], query: str) -> list[dict]:
 
 
 def _build_question_index(segments: list[dict], gemini_provider) -> list[dict]:
-    """Extract a full chronological list of questions [{q, start_seconds, label}] from transcript."""
+    """Extract a full chronological list of questions [{q, start_seconds, label}] across all chunks."""
     from google.genai import types
 
-    transcript_text = _compact_transcript(segments)
-    prompt = (
-        "You are analyzing a lecture transcript where each line starts with [MM:SS|SECONDS].\n"
-        "List EVERY question/problem solved in this lecture in strict chronological order from Question 1 to the end.\n"
-        "RULES:\n"
-        "- Teachers often say 'पहला सवाल', 'अगला सवाल', 'चलिए अगला', 'next question' without saying the number.\n"
-        "- Count each new question transition sequentially (1, 2, 3, ...).\n"
-        "- Use any explicitly spoken numbers (e.g., 'Question 14', '32 सवाल') as anchors to keep the numbering exact.\n"
-        "- Do NOT treat numbers inside a math/reasoning problem as question numbers.\n"
-        'Return ONLY a JSON array: [{"q": 1, "start_seconds": 242, "label": "Short topic"}, ...]\n\n'
-        f"Transcript:\n{transcript_text}"
-    )
+    chunks = _chunk_transcript(segments, chunk_chars=150000)
     client = gemini_provider._get_client()
-    resp = client.models.generate_content(
-        model=DEFAULT_MODEL,
-        contents=prompt,
-        config=types.GenerateContentConfig(temperature=0.0),
-    )
-    raw = (getattr(resp, "text", "") or "").strip()
-    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE | re.DOTALL).strip()
-    items = json.loads(raw)
-    out: list[dict] = []
-    for item in items:
-        if not isinstance(item, dict) or "q" not in item:
+    all_items: list[dict] = []
+    seen_q: set[int] = set()
+    next_q = 1
+
+    for idx, chunk_text in enumerate(chunks):
+        prompt = (
+            "You are analyzing a lecture transcript chunk where each line starts with [MM:SS|SECONDS].\n"
+            f"This is chunk {idx + 1} of {len(chunks)}. The expected starting question number for this chunk is around {next_q}.\n"
+            "List EVERY question/problem solved in this chunk in strict chronological order.\n"
+            "RULES:\n"
+            "- Teachers often say 'पहला सवाल', 'अगला सवाल', 'सवाल नंबर पांच', 'next question' without always saying the number.\n"
+            "- Count each new question transition sequentially, continuing from the previous question number.\n"
+            "- Use any explicitly spoken numbers (e.g., 'सवाल नंबर 14', 'Question 90') as exact anchors.\n"
+            "- Do NOT treat numbers inside a math/reasoning problem as question numbers.\n"
+            'Return ONLY a JSON array: [{"q": 1, "start_seconds": 242, "label": "Short topic"}, ...]\n\n'
+            f"Transcript:\n{chunk_text}"
+        )
+        try:
+            resp = client.models.generate_content(
+                model=DEFAULT_MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(temperature=0.0),
+            )
+            raw = (getattr(resp, "text", "") or "").strip()
+            raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE | re.DOTALL).strip()
+            items = json.loads(raw)
+        except Exception:
             continue
-        out.append({
-            "q": int(item["q"]),
-            "start_seconds": max(0, int(float(item.get("start_seconds", 0)))),
-            "label": str(item.get("label") or f"Question {item['q']}").strip()[:160],
-        })
-    return out
+
+        for item in items:
+            if not isinstance(item, dict) or "q" not in item:
+                continue
+            q_num = int(item["q"])
+            if q_num in seen_q:
+                continue
+            seen_q.add(q_num)
+            all_items.append({
+                "q": q_num,
+                "start_seconds": max(0, int(float(item.get("start_seconds", 0)))),
+                "label": str(item.get("label") or f"Question {q_num}").strip()[:160],
+            })
+            next_q = max(next_q, q_num + 1)
+
+    all_items.sort(key=lambda x: x["q"])
+    return all_items
 
 
 def find_question_timestamps(
@@ -216,14 +243,15 @@ def find_question_timestamps(
         try:
             index = _VIDEO_INDEX_CACHE.get(video_id) if video_id else None
             if not index and video_id:
-                index = _load_disk_cache(video_id).get("index")
-                if index:
+                disk = _load_disk_cache(video_id)
+                if disk.get("index_v2") and disk.get("index"):
+                    index = disk["index"]
                     _VIDEO_INDEX_CACHE[video_id] = index
             if not index:
                 index = _build_question_index(segments, gemini_provider)
                 if video_id and index:
                     _VIDEO_INDEX_CACHE[video_id] = index
-                    _save_disk_cache(video_id, index=index)
+                    _save_disk_cache(video_id, index=index, index_v2=True)
             exact = [item for item in index if item["q"] == target_q]
             if exact:
                 item = exact[0]
@@ -244,39 +272,48 @@ def find_question_timestamps(
         try:
             from google.genai import types
 
-            transcript_text = _compact_transcript(segments)
-            prompt = (
-                "You are an expert educational video navigator. Below is a YouTube lecture transcript "
-                "where each line starts with [MM:SS|SECONDS].\n"
-                f"User wants to find: \"{clean_query}\"\n\n"
-                "Find the exact starting timestamp(s) where this topic or question is introduced and explained.\n"
-                "Return ONLY valid JSON in this exact format:\n"
-                '{"found": true, "matches": [{"start_seconds": 123, "label": "Short description of what starts here"}], "summary": "One sentence summary"}\n'
-                "Include up to 3 best matches ordered by relevance. If not found, set found to false and matches to [].\n\n"
-                f"Transcript:\n{transcript_text}"
-            )
+            chunks = _chunk_transcript(segments, chunk_chars=150000)
             client = gemini_provider._get_client()
-            resp = client.models.generate_content(
-                model=DEFAULT_MODEL,
-                contents=prompt,
-                config=types.GenerateContentConfig(temperature=0.0),
-            )
-            raw = (getattr(resp, "text", "") or "").strip()
-            raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE | re.DOTALL).strip()
-            data = json.loads(raw)
-            matches = []
-            for m in (data.get("matches") or [])[:3]:
-                sec = max(0, int(float(m.get("start_seconds", 0))))
-                matches.append({
-                    "start_seconds": sec,
-                    "timestamp": format_timestamp(sec),
-                    "label": str(m.get("label") or "").strip()[:160],
-                })
-            if matches:
+            collected: list[dict] = []
+            summary = ""
+            for chunk_text in chunks:
+                prompt = (
+                    "You are an expert educational video navigator. Below is a YouTube lecture transcript "
+                    "where each line starts with [MM:SS|SECONDS].\n"
+                    f"User wants to find: \"{clean_query}\"\n\n"
+                    "Find the exact starting timestamp(s) where this topic or question is introduced and explained.\n"
+                    "Return ONLY valid JSON in this exact format:\n"
+                    '{"found": true, "matches": [{"start_seconds": 123, "label": "Short description of what starts here"}], "summary": "One sentence summary"}\n'
+                    "Include up to 3 best matches ordered by relevance. If not found in this chunk, set found to false and matches to [].\n\n"
+                    f"Transcript:\n{chunk_text}"
+                )
+                try:
+                    resp = client.models.generate_content(
+                        model=DEFAULT_MODEL,
+                        contents=prompt,
+                        config=types.GenerateContentConfig(temperature=0.0),
+                    )
+                    raw = (getattr(resp, "text", "") or "").strip()
+                    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE | re.DOTALL).strip()
+                    data = json.loads(raw)
+                    for m in (data.get("matches") or [])[:3]:
+                        sec = max(0, int(float(m.get("start_seconds", 0))))
+                        collected.append({
+                            "start_seconds": sec,
+                            "timestamp": format_timestamp(sec),
+                            "label": str(m.get("label") or "").strip()[:160],
+                        })
+                    if not summary and data.get("summary") and data.get("found"):
+                        summary = str(data.get("summary")).strip()
+                except Exception:
+                    continue
+                if len(collected) >= 3:
+                    break
+            if collected:
                 return {
                     "found": True,
-                    "matches": matches,
-                    "summary": str(data.get("summary") or "").strip(),
+                    "matches": collected[:3],
+                    "summary": summary,
                 }
         except Exception:
             pass
