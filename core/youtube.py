@@ -174,26 +174,28 @@ def _fallback_keyword_search(segments: list[dict], query: str) -> list[dict]:
 
 
 def _build_question_index(segments: list[dict], gemini_provider) -> list[dict]:
-    """Extract a full chronological list of questions [{q, start_seconds, label}] across all chunks."""
+    """Extract chronological questions [{seq, q, set, start_seconds, label}] across all chunks."""
     from google.genai import types
 
     chunks = _chunk_transcript(segments, chunk_chars=150000)
     client = gemini_provider._get_client()
     all_items: list[dict] = []
-    seen_q: set[int] = set()
-    next_q = 1
+    seq = 1
+    current_set = 1
+    prev_q = 0
 
     for idx, chunk_text in enumerate(chunks):
         prompt = (
             "You are analyzing a lecture transcript chunk where each line starts with [MM:SS|SECONDS].\n"
-            f"This is chunk {idx + 1} of {len(chunks)}. The expected starting question number for this chunk is around {next_q}.\n"
+            f"This is chunk {idx + 1} of {len(chunks)}. Previous question was Q{prev_q} in Set {current_set}.\n"
             "List EVERY question/problem solved in this chunk in strict chronological order.\n"
             "RULES:\n"
-            "- Teachers often say 'पहला सवाल', 'अगला सवाल', 'सवाल नंबर पांच', 'next question' without always saying the number.\n"
-            "- Count each new question transition sequentially, continuing from the previous question number.\n"
-            "- Use any explicitly spoken numbers (e.g., 'सवाल नंबर 14', 'Question 90') as exact anchors.\n"
+            "- Record 'q' as the ACTUAL question number on the slide/spoken (e.g., 1..30).\n"
+            "- If a new exam shift/paper/set restarts from Question 1 ('शुरू करते हैं सवाल नंबर एक', 'Question 1 again'), "
+            "increment 'set' by 1 and restart 'q' from 1!\n"
+            "- If the teacher says 'अगला सवाल' / 'next question' without a number, increment 'q' by 1.\n"
             "- Do NOT treat numbers inside a math/reasoning problem as question numbers.\n"
-            'Return ONLY a JSON array: [{"q": 1, "start_seconds": 242, "label": "Short topic"}, ...]\n\n'
+            'Return ONLY a JSON array: [{"set": 1, "q": 1, "start_seconds": 242, "label": "Short topic"}, ...]\n\n'
             f"Transcript:\n{chunk_text}"
         )
         try:
@@ -212,17 +214,22 @@ def _build_question_index(segments: list[dict], gemini_provider) -> list[dict]:
             if not isinstance(item, dict) or "q" not in item:
                 continue
             q_num = int(item["q"])
-            if q_num in seen_q:
-                continue
-            seen_q.add(q_num)
+            set_num = int(item.get("set") or current_set)
+            if set_num < current_set:
+                set_num = current_set
+            elif q_num < prev_q and prev_q >= 5 and set_num == current_set:
+                set_num = current_set + 1
+            current_set = set_num
+            prev_q = q_num
             all_items.append({
+                "seq": seq,
+                "set": set_num,
                 "q": q_num,
                 "start_seconds": max(0, int(float(item.get("start_seconds", 0)))),
                 "label": str(item.get("label") or f"Question {q_num}").strip()[:160],
             })
-            next_q = max(next_q, q_num + 1)
+            seq += 1
 
-    all_items.sort(key=lambda x: x["q"])
     return all_items
 
 
@@ -244,26 +251,46 @@ def find_question_timestamps(
             index = _VIDEO_INDEX_CACHE.get(video_id) if video_id else None
             if not index and video_id:
                 disk = _load_disk_cache(video_id)
-                if disk.get("index_v2") and disk.get("index"):
+                if disk.get("index_v3") and disk.get("index"):
                     index = disk["index"]
                     _VIDEO_INDEX_CACHE[video_id] = index
             if not index:
                 index = _build_question_index(segments, gemini_provider)
                 if video_id and index:
                     _VIDEO_INDEX_CACHE[video_id] = index
-                    _save_disk_cache(video_id, index=index, index_v2=True)
+                    _save_disk_cache(video_id, index=index, index_v3=True)
+
+            has_multi_sets = len({item.get("set", 1) for item in index}) > 1
             exact = [item for item in index if item["q"] == target_q]
             if exact:
-                item = exact[0]
+                matches = []
+                for item in exact[:5]:
+                    sec = item["start_seconds"]
+                    prefix = f"Set {item.get('set', 1)} · Q{target_q}" if has_multi_sets else f"Q{target_q}"
+                    matches.append({
+                        "start_seconds": sec,
+                        "timestamp": format_timestamp(sec),
+                        "label": f"{prefix}: {item['label']}",
+                    })
+                summary = (
+                    f"Found {len(exact)} occurrence(s) of Question {target_q} across sets."
+                    if has_multi_sets and len(exact) > 1
+                    else f"Question {target_q} starts at {matches[0]['timestamp']} ({len(index)} questions indexed)."
+                )
+                return {"found": True, "matches": matches, "summary": summary}
+
+            seq_match = [item for item in index if item.get("seq") == target_q]
+            if seq_match:
+                item = seq_match[0]
                 sec = item["start_seconds"]
                 return {
                     "found": True,
                     "matches": [{
                         "start_seconds": sec,
                         "timestamp": format_timestamp(sec),
-                        "label": f"Q{target_q}: {item['label']}",
+                        "label": f"Overall #{target_q} (Set {item.get('set', 1)} · Q{item['q']}): {item['label']}",
                     }],
-                    "summary": f"Question {target_q} starts at {format_timestamp(sec)} ({len(index)} questions indexed).",
+                    "summary": f"Overall question #{target_q} is Set {item.get('set', 1)} Q{item['q']} at {format_timestamp(sec)}.",
                 }
         except Exception:
             pass
