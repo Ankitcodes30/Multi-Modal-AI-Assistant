@@ -1,6 +1,8 @@
 """Centralized application configuration and constants for Percepta."""
 
+import logging
 import os
+import secrets
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -12,14 +14,20 @@ ISSUE_REPORT_EMAIL = os.getenv("PERCEPTA_SUPPORT_EMAIL", "support@percepta.local
 
 MAX_OUTPUT_TOKENS = 2048
 DEFAULT_TOKEN_LIMIT = int(os.getenv("PERCEPTA_TOKEN_LIMIT", "100000"))
+PLAN_LIMITS: dict[str, dict[str, int]] = {
+    "free": {"monthly_tokens": 100000, "study_packs_per_day": 3},
+    "pro": {"monthly_tokens": 2000000, "study_packs_per_day": 50},
+}
+PRO_PRICE_INR = int(os.getenv("PRO_PRICE_INR", "99"))
 MAX_FILE_BYTES = 10 * 1024 * 1024  # 10 MB per file
 MAX_ATTACHMENTS = 5
 MAX_HISTORY_TURNS = 10
 RECENT_IMAGE_TURNS = 2
 
-ALLOWED_FILE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".txt", ".docx", ".csv"}
+ALLOWED_FILE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".txt", ".docx", ".csv", ".wav", ".mp3", ".webm"}
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 DOCUMENT_EXTENSIONS = {".pdf", ".txt", ".docx", ".csv"}
+AUDIO_EXTENSIONS = {".wav", ".mp3", ".webm"}
 
 PROVIDER_MODELS: dict[str, list[str]] = {
     "gemini": [
@@ -71,7 +79,15 @@ DATA_DIR = Path(os.getenv("PERCEPTA_DATA_DIR", str(BASE_DIR / "data")))
 UPLOADS_DIR = DATA_DIR / "uploads"
 
 DATABASE_URL = os.getenv("PERCEPTA_DB_URL", "sqlite:///./percepta.db")
-SESSION_SECRET = os.getenv("SESSION_SECRET") or os.getenv("PERCEPTA_SESSION_SECRET") or "percepta-local-dev-secret-change-me"
+APP_HOST = os.getenv("PERCEPTA_HOST", os.getenv("HOST", "127.0.0.1")).strip().lower()
+_raw_session_secret = (os.getenv("SESSION_SECRET") or os.getenv("PERCEPTA_SESSION_SECRET") or "").strip()
+if _raw_session_secret:
+    SESSION_SECRET = _raw_session_secret
+elif APP_HOST not in ("localhost", "127.0.0.1"):
+    raise RuntimeError("SESSION_SECRET must be set when running outside localhost/127.0.0.1.")
+else:
+    SESSION_SECRET = secrets.token_urlsafe(32)
+    logging.getLogger("percepta").warning("SESSION_SECRET is not set; generated a temporary secret for local dev.")
 SESSION_COOKIE_NAME = "percepta_session"
 SESSION_EXPIRY_DAYS = 30
 

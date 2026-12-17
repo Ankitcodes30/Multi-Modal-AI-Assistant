@@ -8,6 +8,10 @@
     listen: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,
     regen: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>`,
     share: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>`,
+    bookmark: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>`,
+    bookmarkCheck: `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>`,
+    edit: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`,
+    doc: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`,
     dots: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>`,
   };
 
@@ -19,7 +23,7 @@
     projects: [],
     activeChatId: null,
     activeProjectId: null,
-    streaming: false,
+    streamingChats: new Set(),
     lastRetryPayload: null,
     ctxTargetChatId: null,
     editingProjectId: null,
@@ -45,6 +49,7 @@
       tts_voice: "com",
       tts_speed: 1.25,
       temperature: 0.7,
+      exam_marks: 0,
       tokens_used: 0,
       token_limit: 100000,
     },
@@ -109,6 +114,7 @@
     renderHelpFaq();
     renderShortcutsGrid();
     updateProfileUI();
+    refreshReviseCount();
   }
 
   async function setUiLanguage(lang) {
@@ -196,6 +202,7 @@
     await refreshAuthAndData();
     applyTranslations();
     bindEvents();
+    applyHashRoute();
   }
 
   function applyAppIdentity() {
@@ -208,7 +215,18 @@
   function loadGuestSettings() {
     try {
       const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "null");
-      if (saved) Object.assign(state.settings, saved);
+      if (saved) {
+        Object.assign(state.settings, saved);
+        return;
+      }
+      const langCode = (navigator.language || "en").split("-")[0].toLowerCase();
+      const indianLangs = ["hi", "bn", "te", "mr", "ta", "gu", "kn", "ml", "pa", "ur"];
+      if (indianLangs.includes(langCode)) {
+        state.settings.reply_lang = langCode;
+        if (langCode === "hi") state.settings.ui_lang = "hi";
+      }
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (tz) state.settings.timezone = tz;
     } catch {}
   }
 
@@ -250,13 +268,16 @@
     const modelSel = el("model-select");
     modelSel.innerHTML = "";
     let firstAvailable = null;
+    const usedTok = state.settings.tokens_used || 0;
+    const limitTok = state.settings.token_limit || 100000;
+    const remPct = Math.max(0, 100 - Math.min(100, Math.round((usedTok / limitTok) * 100)));
     for (const [pkey, pinfo] of Object.entries(providers)) {
       const group = document.createElement("optgroup");
       group.label = pinfo.available ? pinfo.label : `${pinfo.label} (Add key)`;
       for (const m of pinfo.models) {
         const opt = document.createElement("option");
         opt.value = `${pkey}::${m}`;
-        opt.textContent = m;
+        opt.textContent = pinfo.available ? `${m} (${remPct}%)` : m;
         opt.disabled = !pinfo.available;
         if (pinfo.available && !firstAvailable) firstAvailable = opt.value;
         group.appendChild(opt);
@@ -279,6 +300,19 @@
       .join("");
     focusSel.value = focus_options.includes(state.settings.default_focus) ? state.settings.default_focus : "Auto";
 
+    const examSel = el("exam-select");
+    if (examSel) {
+      const opts = [
+        [0, t("exam_standard")],
+        [2, t("exam_2")],
+        [5, t("exam_5")],
+        [7, t("exam_7")],
+        [10, t("exam_10")],
+      ];
+      examSel.innerHTML = opts.map(([v, lbl]) => `<option value="${v}">${escapeHtml(lbl)}</option>`).join("");
+      examSel.value = String([0, 2, 5, 7, 10].includes(Number(state.settings.exam_marks)) ? state.settings.exam_marks : 0);
+    }
+
     syncSettingsInputs();
   }
 
@@ -300,8 +334,36 @@
     const used = state.settings.tokens_used || 0;
     const limit = state.settings.token_limit || 100000;
     const pct = Math.min(100, Math.round((used / limit) * 100));
-    el("usage-text").textContent = `${used.toLocaleString()} / ${limit.toLocaleString()} (${pct}%)`;
+    const rem = Math.max(0, limit - used);
+    const remPct = Math.max(0, 100 - pct);
+    el("usage-text").textContent = t("monthly_usage_pct", { pct });
     el("usage-fill").style.width = `${pct}%`;
+
+    const pill = el("model-usage-pill");
+    if (pill) {
+      pill.textContent = t("tokens_pct_label", { pct: remPct });
+      pill.classList.toggle("warn", remPct <= 15);
+    }
+
+    const modelSel = el("model-select");
+    if (modelSel) {
+      Array.from(modelSel.options).forEach((opt) => {
+        if (!opt.disabled && opt.value.includes("::")) {
+          const mName = opt.value.split("::")[1];
+          opt.textContent = `${mName} (${remPct}%)`;
+        }
+      });
+    }
+
+    if (remPct <= 15 && !state.tokenWarn15Shown) {
+      state.tokenWarn15Shown = true;
+      showToast(
+        t("token_alert_15", { pct: remPct, rem: rem.toLocaleString(), limit: limit.toLocaleString() }),
+        null,
+        5000,
+        true
+      );
+    }
 
     if (pct >= 90 && !state.tokenWarnDismissed) {
       el("token-warn-text").textContent = t("token_warn_90", {
@@ -323,12 +385,26 @@
       btn.className = "suggestion-card";
       btn.textContent = t(card.title_key);
       btn.addEventListener("click", () => {
-        state.settings.default_focus = card.focus;
-        el("focus-select").value = card.focus;
-        persistSettings({ default_focus: card.focus });
-        el("prompt-input").value = t(card.prompt_key);
-        autoResizeTextarea();
-        el("prompt-input").focus();
+        if (card.action === "snap_doubt") {
+          state.settings.default_focus = "Study";
+          el("focus-select").value = "Study";
+          persistSettings({ default_focus: "Study" });
+          el("file-input").click();
+        } else if (card.action === "seven_mark") {
+          state.settings.exam_marks = 7;
+          if (el("exam-select")) el("exam-select").value = "7";
+          persistSettings({ exam_marks: 7 });
+          el("prompt-input").focus();
+        } else if (card.action === "study_pack") {
+          navigateTo("#/study");
+        } else if (card.action === "revise_today") {
+          navigateTo("#/revise");
+        } else {
+          state.settings.default_focus = card.focus;
+          el("focus-select").value = card.focus;
+          persistSettings({ default_focus: card.focus });
+          el("prompt-input").focus();
+        }
       });
       grid.appendChild(btn);
     });
@@ -360,26 +436,28 @@
     }
 
     updateProfileUI();
+    refreshReviseCount();
     el("account-logged-out-note").classList.toggle("hidden", Boolean(state.user));
     el("account-logged-in-controls").classList.toggle("hidden", !state.user);
 
     if (state.user) {
       checkGuestImportPrompt();
       const [chatsRes, projRes] = await Promise.all([apiFetch("/api/chats"), apiFetch("/api/projects")]);
-      state.chats = chatsRes.ok ? await chatsRes.json() : [];
+      const allChats = chatsRes.ok ? await chatsRes.json() : [];
+      state.chats = allChats.filter((c) => (c.messages || []).length > 0);
       state.projects = projRes.ok ? await projRes.json() : [];
     } else {
       state.projects = [];
       el("import-banner").classList.add("hidden");
       try {
-        state.chats = JSON.parse(localStorage.getItem(GUEST_CHATS_KEY) || "[]");
+        const guest = JSON.parse(localStorage.getItem(GUEST_CHATS_KEY) || "[]");
+        state.chats = guest.filter((c) => (c.messages || []).length > 0);
       } catch {
         state.chats = [];
       }
     }
 
-    if (!state.chats.length) await createNewChat(false);
-    else state.activeChatId = state.chats[0].id;
+    state.activeChatId = null;
 
     renderSidebar();
     renderActiveChat();
@@ -439,6 +517,14 @@
           role: m.role,
           content: m.content,
           has_image: Boolean(m.has_image || m.image_b64),
+          imageUrl: m.imageUrl || m.image_url || "",
+          attachments: (m.attachments || []).map((a) => ({
+            type: a.type,
+            file_id: a.file_id || null,
+            name: a.name || "",
+            ext: a.ext || "",
+            localUrl: a.localUrl && a.localUrl.startsWith("data:") ? a.localUrl : "",
+          })),
           incomplete: Boolean(m.incomplete),
         })),
       }));
@@ -485,9 +571,10 @@
 
   // ---------------- Sidebar ----------------
   function renderSidebar() {
+    const nonEmpty = state.chats.filter((c) => (c.messages || []).length > 0);
     const scopedChats = state.activeProjectId
-      ? state.chats.filter((c) => c.project_id === state.activeProjectId)
-      : state.chats.filter((c) => !c.project_id);
+      ? nonEmpty.filter((c) => c.project_id === state.activeProjectId)
+      : nonEmpty.filter((c) => !c.project_id);
     const pinned = scopedChats.filter((c) => c.pinned);
     const recents = scopedChats.filter((c) => !c.pinned);
 
@@ -532,6 +619,7 @@
     btn.textContent = chat.title || t("new_chat");
     btn.addEventListener("click", () => {
       state.activeChatId = chat.id;
+      navigateTo("#/chat");
       renderSidebar();
       renderActiveChat();
       if (window.innerWidth <= 900) closeSidebar();
@@ -547,8 +635,39 @@
       openChatContextMenu(chat, moreBtn);
     });
 
-    row.append(btn, moreBtn);
+    if (state.streamingChats.has(chat.id)) {
+      const dot = document.createElement("span");
+      dot.className = "chat-streaming-dot";
+      row.append(btn, dot, moreBtn);
+    } else {
+      row.append(btn, moreBtn);
+    }
     return row;
+  }
+
+  function syncSendButtonState() {
+    const btn = el("send-btn");
+    if (!btn) return;
+    btn.disabled = (state.activeChatId && state.streamingChats.has(state.activeChatId)) || state.streamingChats.size >= 3;
+  }
+
+  function showToast(message, chatId = null, durationMs = 2500, isAlert = false) {
+    const container = el("toast-container");
+    if (!container) return;
+    const toast = document.createElement("div");
+    toast.className = "toast-popup" + (isAlert ? " alert" : "");
+    toast.textContent = message;
+    if (chatId) {
+      toast.addEventListener("click", () => {
+        state.activeChatId = chatId;
+        navigateTo("#/chat");
+        renderSidebar();
+        renderActiveChat();
+        toast.remove();
+      });
+    }
+    container.appendChild(toast);
+    setTimeout(() => toast.remove(), durationMs);
   }
 
   function openChatContextMenu(chat, anchor) {
@@ -566,6 +685,7 @@
 
   // ---------------- Chat Rendering ----------------
   function renderActiveChat(highlightMsgId = null) {
+    syncSendButtonState();
     const chat = getActiveChat();
     const list = el("messages-list");
     const empty = el("empty-state");
@@ -608,17 +728,100 @@
     if (msg.role === "user") {
       const chip = document.createElement("div");
       chip.className = "user-chip";
-      if (msg.thumbUrl) {
-        const img = document.createElement("img");
-        img.src = msg.thumbUrl;
-        img.alt = "Attached image";
-        img.className = "user-thumb";
-        chip.appendChild(img);
+      const atts = Array.isArray(msg.attachments) ? msg.attachments : [];
+      if (atts.length || msg.thumbUrl) {
+        const attWrap = document.createElement("div");
+        attWrap.className = "user-attachments";
+        if (atts.length) {
+          atts.forEach((att) => {
+            const url = att.file_id ? `/api/files/${encodeURIComponent(att.file_id)}` : (att.localUrl || "");
+            if (att.type === "image" && url) {
+              const img = document.createElement("img");
+              img.src = url;
+              img.alt = att.name || "Attached image";
+              img.className = "user-thumb";
+              img.addEventListener("click", () => openImageViewer(url));
+              attWrap.appendChild(img);
+            } else if (att.type === "audio" && url) {
+              const aud = document.createElement("audio");
+              aud.controls = true;
+              aud.src = url;
+              aud.className = "att-card-audio";
+              attWrap.appendChild(aud);
+            } else if (att.type === "file") {
+              const card = document.createElement(url ? "a" : "div");
+              card.className = "att-card-doc";
+              if (url) {
+                card.href = url;
+                card.target = "_blank";
+                card.rel = "noopener noreferrer";
+              }
+              const ext = (att.ext || (att.name || "").split(".").pop() || "FILE").toUpperCase();
+              card.innerHTML = `${ICONS.doc}<span class="att-card-ext">${escapeHtml(ext)}</span><span class="att-card-name">${escapeHtml(att.name || "File")}</span>`;
+              attWrap.appendChild(card);
+            }
+          });
+        } else if (msg.thumbUrl) {
+          const img = document.createElement("img");
+          img.src = msg.thumbUrl;
+          img.alt = "Attached image";
+          img.className = "user-thumb";
+          img.addEventListener("click", () => openImageViewer(msg.thumbUrl));
+          attWrap.appendChild(img);
+        }
+        chip.appendChild(attWrap);
       }
       const txt = document.createElement("div");
-      txt.textContent = msg.content || "";
-      chip.appendChild(txt);
+      const rawContent = msg.content || "";
+      const hidePlaceholder = (atts.length || msg.thumbUrl) && (rawContent === "[Attachment]" || rawContent === "[Voice]");
+      txt.textContent = hidePlaceholder ? "" : rawContent;
+      if (txt.textContent) chip.appendChild(txt);
       row.appendChild(chip);
+
+      const uActions = document.createElement("div");
+      uActions.className = "msg-actions";
+      const uCopy = makeActionBtn(t("copy"), ICONS.copy, () => copyWithFeedback(rawContent, uCopy));
+      const uEdit = makeActionBtn(t("edit"), ICONS.edit, () => {
+        const curChat = getActiveChat();
+        if (curChat && state.streamingChats.has(curChat.id)) return;
+        const box = document.createElement("div");
+        box.className = "inline-edit-box";
+        const ta = document.createElement("textarea");
+        ta.className = "field-input";
+        ta.rows = 3;
+        ta.value = hidePlaceholder ? "" : rawContent;
+        const btnRow = document.createElement("div");
+        btnRow.className = "doubt-actions";
+        const saveSendBtn = document.createElement("button");
+        saveSendBtn.type = "button";
+        saveSendBtn.className = "btn-primary btn-sm";
+        saveSendBtn.textContent = t("save_and_send");
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "btn-secondary btn-sm";
+        cancelBtn.textContent = t("cancel");
+        cancelBtn.addEventListener("click", () => renderActiveChat());
+        saveSendBtn.addEventListener("click", async () => {
+          const edited = ta.value.trim();
+          if (!edited) return;
+          const chat = getActiveChat();
+          if (!chat) return;
+          if (state.user && typeof msg.id === "number" && msg.id < 1000000000000) {
+            await apiFetch(`/api/chats/${chat.id}/truncate/${msg.id}`, { method: "POST" });
+          }
+          chat.messages = chat.messages.slice(0, msgIndex);
+          saveGuestChats();
+          renderActiveChat();
+          handleSend({ prompt: edited, images: [], files: [], audio: null });
+        });
+        btnRow.append(saveSendBtn, cancelBtn);
+        box.append(ta, btnRow);
+        row.innerHTML = "";
+        row.appendChild(box);
+        ta.focus();
+      });
+      uActions.append(uCopy, uEdit);
+      row.appendChild(uActions);
     } else {
       const genImgSrc = msg.imageUrl || msg.image_url;
       if (genImgSrc) {
@@ -648,6 +851,17 @@
       const prose = document.createElement("div");
       prose.className = "assistant-prose";
       renderMarkdown(prose, msg.content || "", false);
+      if (msg.memory_updated) {
+        const memPill = document.createElement("button");
+        memPill.type = "button";
+        memPill.className = "weak-topic-chip";
+        memPill.textContent = t("memory_updated");
+        memPill.addEventListener("click", () => {
+          el("settings-modal").classList.remove("hidden");
+          el("stab-account")?.click();
+        });
+        row.appendChild(memPill);
+      }
       row.appendChild(prose);
 
       const actions = document.createElement("div");
@@ -656,8 +870,60 @@
       const listenBtn = makeActionBtn(t("listen"), ICONS.listen, () => playTTS(msg.content || ""));
       const regenBtn = makeActionBtn(t("regenerate"), ICONS.regen, () => regenerateAt(msgIndex));
       const shareBtn = makeActionBtn(t("share"), ICONS.share, () => shareActiveChat());
-      actions.append(copyBtn, listenBtn, regenBtn, shareBtn);
-      row.appendChild(actions);
+      const saveBtn = makeActionBtn(
+        msg.doubt_saved ? t("saved_to_doubt_book") : t("save_to_doubt_book"),
+        msg.doubt_saved ? ICONS.bookmarkCheck : ICONS.bookmark,
+        async () => {
+          if (msg.doubt_saved) return;
+          if (!state.user) return openAuthModal();
+          const chat = getActiveChat();
+          const prevUser = chat?.messages?.slice(0, msgIndex).reverse().find((m) => m.role === "user");
+          const attNames = (prevUser?.attachments || []).map((a) => a.name).filter(Boolean).join(", ");
+          const qText = (prevUser?.content && !["[Attachment]", "[Voice]"].includes(prevUser.content))
+            ? prevUser.content
+            : (attNames || chat?.title || "Saved doubt");
+          const imgFid = prevUser?.image_file_id || prevUser?.attachments?.find((a) => a.type === "image")?.file_id || null;
+          const res = await apiFetch("/api/doubts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              chat_id: chat?.id || null,
+              question_text: qText,
+              answer_text: msg.content || "",
+              image_file_id: imgFid,
+            }),
+          });
+          if (res.ok) {
+            msg.doubt_saved = true;
+            saveBtn.innerHTML = ICONS.bookmarkCheck;
+            saveBtn.title = t("saved_to_doubt_book");
+          } else {
+            const err = await res.json().catch(() => ({}));
+            showError(err.message || t("err_network"));
+          }
+        }
+      );
+      actions.append(copyBtn, listenBtn, regenBtn, shareBtn, saveBtn);
+      if (Array.isArray(msg.sources) && msg.sources.length) {
+        const srcWrap = document.createElement("div");
+        srcWrap.className = "weak-topics-strip";
+        const snipBox = document.createElement("div");
+        snipBox.className = "muted-label hidden";
+        msg.sources.forEach((src) => {
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.className = "weak-topic-chip";
+          chip.textContent = `[${src.id}] ${src.filename}`;
+          chip.addEventListener("click", () => {
+            snipBox.textContent = `[${src.id}] ${src.filename}: ${src.snippet}`;
+            snipBox.classList.remove("hidden");
+          });
+          srcWrap.appendChild(chip);
+        });
+        row.append(actions, srcWrap, snipBox);
+      } else {
+        row.appendChild(actions);
+      }
       row._prose = prose;
     }
 
@@ -678,7 +944,10 @@
 
   // ---------------- Send & SSE ----------------
   async function handleSend(override = null) {
-    if (state.streaming) return;
+    if (state.streamingChats.size >= 3) {
+      showToast(t("err_max_concurrent"));
+      return;
+    }
     const promptInput = el("prompt-input");
     const prompt = override ? override.prompt : promptInput.value.trim();
     const imgItems = override ? override.images : [...state.attachments.images];
@@ -703,6 +972,7 @@
       el("project-hub")?.classList.add("hidden");
       renderSidebar();
     }
+    if (state.streamingChats.has(chat.id)) return;
 
     const isImageGenPrompt =
       !fileItems.length &&
@@ -730,11 +1000,66 @@
 
     let firstImageB64 = null;
     let firstThumbUrl = null;
-    if (imgItems.length) {
-      const blob = imgItems[0].processedBlob || imgItems[0].file;
+    let firstImageFileId = null;
+    const savedAttachments = [];
+
+    const uploadToStore = async (blobOrFile, filename) => {
+      if (!state.user) return null;
+      try {
+        const uf = new FormData();
+        uf.append("file", blobOrFile, filename);
+        const ur = await apiFetch("/api/files/upload", { method: "POST", body: uf });
+        if (ur.ok) return (await ur.json()).id;
+      } catch (_e) {}
+      return null;
+    };
+
+    for (let i = 0; i < imgItems.length; i += 1) {
+      const it = imgItems[i];
+      const blob = it.processedBlob || it.file;
       const dataUrl = await blobToDataUrl(blob);
-      firstThumbUrl = dataUrl;
-      firstImageB64 = dataUrl.split(",")[1];
+      if (i === 0) {
+        firstThumbUrl = dataUrl;
+        firstImageB64 = dataUrl.split(",")[1];
+      }
+      const fid = await uploadToStore(blob, it.file?.name || "image.jpg");
+      if (i === 0) firstImageFileId = fid;
+      savedAttachments.push({
+        type: "image",
+        file_id: fid,
+        name: it.file?.name || "image.jpg",
+        localUrl: fid ? null : dataUrl,
+      });
+    }
+
+    for (const it of fileItems) {
+      const fname = it.file?.name || "document.txt";
+      const fid = await uploadToStore(it.file, fname);
+      let localUrl = null;
+      if (!fid && it.file && it.file.size <= 1500000) {
+        try { localUrl = await blobToDataUrl(it.file); } catch (_e) {}
+      }
+      savedAttachments.push({
+        type: "file",
+        file_id: fid,
+        name: fname,
+        ext: fname.split(".").pop() || "FILE",
+        localUrl,
+      });
+    }
+
+    if (audioItem) {
+      const fid = await uploadToStore(audioItem.blob, "voice.wav");
+      let localUrl = null;
+      if (!fid && audioItem.blob) {
+        try { localUrl = await blobToDataUrl(audioItem.blob); } catch (_e) {}
+      }
+      savedAttachments.push({
+        type: "audio",
+        file_id: fid,
+        name: "voice.wav",
+        localUrl,
+      });
     }
 
     const displayPrompt = prompt || (audioItem ? "[Voice]" : "[Attachment]");
@@ -748,6 +1073,8 @@
         has_image: Boolean(imgItems.length),
         image_b64: firstImageB64,
         thumbUrl: firstThumbUrl,
+        image_file_id: firstImageFileId,
+        attachments: savedAttachments,
       };
       chat.messages.push(userMsg);
       chat.updated_at = new Date().toISOString();
@@ -766,7 +1093,12 @@
         apiFetch(`/api/chats/${chat.id}/messages`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ role: "user", content: displayPrompt, has_image: Boolean(imgItems.length) }),
+          body: JSON.stringify({
+            role: "user",
+            content: displayPrompt,
+            has_image: Boolean(imgItems.length),
+            attachments: savedAttachments.map(({ localUrl, ...rest }) => rest),
+          }),
         }).then(async (r) => {
           if (r.ok) userMsg.id = (await r.json()).id;
         });
@@ -784,8 +1116,10 @@
     assistantRow._prose.innerHTML = `<span class="thinking-indicator"><span class="thinking-dot"></span><span>${escapeHtml(t("thinking"))}</span></span>`;
     scrollToBottom();
 
-    state.streaming = true;
-    el("send-btn").disabled = true;
+    const targetChatId = chat.id;
+    state.streamingChats.add(targetChatId);
+    syncSendButtonState();
+    renderSidebar();
 
     const form = new FormData();
     form.append("prompt", prompt);
@@ -794,6 +1128,7 @@
     form.append("model", state.settings.default_model);
     form.append("temperature", String(state.settings.temperature));
     form.append("reply_lang", state.settings.reply_lang);
+    form.append("exam_marks", String(state.settings.exam_marks || 0));
     form.append("history_json", JSON.stringify(priorHistory.map((m) => ({
       role: m.role,
       content: m.content,
@@ -811,6 +1146,7 @@
       const res = await apiFetch("/api/chat", { method: "POST", body: form });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
+        if (err.code === "limit_reached") showLimitBanner();
         throw new Error(err.message || t("err_network"));
       }
 
@@ -819,10 +1155,11 @@
       let buffer = "";
       let renderScheduled = false;
       const scheduleStreamRender = () => {
-        if (renderScheduled) return;
+        if (renderScheduled || state.activeChatId !== targetChatId) return;
         renderScheduled = true;
         requestAnimationFrame(() => {
           renderScheduled = false;
+          if (state.activeChatId !== targetChatId) return;
           renderMarkdown(assistantRow._prose, assistantMsg.content, true);
           scrollToBottom();
         });
@@ -841,6 +1178,11 @@
           if (parsed.event === "token") {
             assistantMsg.content += parsed.data.text || "";
             scheduleStreamRender();
+          } else if (parsed.event === "sources") {
+            assistantMsg.sources = parsed.data.sources || [];
+          } else if (parsed.event === "memory") {
+            assistantMsg.memory_updated = true;
+            assistantMsg.memory_changes = parsed.data.changes || [];
           } else if (parsed.event === "error") {
             throw new Error(parsed.data.message || t("err_network"));
           } else if (parsed.event === "done") {
@@ -860,7 +1202,9 @@
       if (!sawDone) throw new Error(t("err_network"));
 
       assistantMsg.incomplete = false;
-      renderMarkdown(assistantRow._prose, assistantMsg.content, false);
+      if (state.activeChatId === targetChatId) {
+        renderMarkdown(assistantRow._prose, assistantMsg.content, false);
+      }
       if (state.user) {
         apiFetch(`/api/chats/${chat.id}/messages`, {
           method: "POST",
@@ -871,6 +1215,7 @@
         });
       }
       saveGuestChats();
+      showToast(t("response_ready", { title: chat.title || t("new_chat") }), targetChatId, 2500);
 
       const shouldAutoTts =
         state.settings.tts_enabled && (state.settings.tts_autoplay || state.settings.default_focus === "Tutor");
@@ -879,12 +1224,13 @@
       assistantMsg.incomplete = true;
       if (!assistantMsg.content) {
         chat.messages.pop();
-        assistantRow.remove();
+        if (state.activeChatId === targetChatId) assistantRow.remove();
       }
       showError(err.message || t("err_network"), true);
     } finally {
-      state.streaming = false;
-      el("send-btn").disabled = false;
+      state.streamingChats.delete(targetChatId);
+      syncSendButtonState();
+      renderSidebar();
       saveGuestChats();
     }
   }
@@ -892,11 +1238,34 @@
   async function handleImageGeneration(prompt, chat, imgItems = []) {
     hideError();
     let sourceDataUrl = null;
+    let sourceFileId = null;
+    const genAtts = [];
     if (imgItems.length) {
-      sourceDataUrl = await blobToDataUrl(imgItems[0].processedBlob || imgItems[0].file);
+      const blob = imgItems[0].processedBlob || imgItems[0].file;
+      sourceDataUrl = await blobToDataUrl(blob);
+      if (state.user) {
+        try {
+          const uf = new FormData();
+          uf.append("file", blob, imgItems[0].file?.name || "image.jpg");
+          const ur = await apiFetch("/api/files/upload", { method: "POST", body: uf });
+          if (ur.ok) sourceFileId = (await ur.json()).id;
+        } catch (_e) {}
+      }
+      genAtts.push({
+        type: "image",
+        file_id: sourceFileId,
+        name: imgItems[0].file?.name || "image.jpg",
+        localUrl: sourceFileId ? null : sourceDataUrl,
+      });
     }
     const priorHistory = chat.messages.slice(-6).map((m) => ({ role: m.role, content: m.content }));
-    const userMsg = { id: Date.now(), role: "user", content: prompt, thumbUrl: sourceDataUrl };
+    const userMsg = {
+      id: Date.now(),
+      role: "user",
+      content: prompt,
+      thumbUrl: sourceDataUrl,
+      attachments: genAtts,
+    };
     chat.messages.push(userMsg);
     chat.updated_at = new Date().toISOString();
     if (!chat.title || chat.title === "New chat" || chat.title === t("new_chat")) {
@@ -914,7 +1283,12 @@
       apiFetch(`/api/chats/${chat.id}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role: "user", content: prompt, has_image: Boolean(sourceDataUrl) }),
+        body: JSON.stringify({
+          role: "user",
+          content: prompt,
+          has_image: Boolean(sourceDataUrl),
+          attachments: genAtts.map(({ localUrl, ...rest }) => rest),
+        }),
       }).then(async (r) => {
         if (r.ok) userMsg.id = (await r.json()).id;
       });
@@ -929,8 +1303,10 @@
     renderAttachmentBar();
     scrollToBottom();
 
-    state.streaming = true;
-    el("send-btn").disabled = true;
+    const targetChatId = chat.id;
+    state.streamingChats.add(targetChatId);
+    syncSendButtonState();
+    renderSidebar();
 
     // Typewriter loading status row in chat
     const loadingRow = document.createElement("div");
@@ -1004,22 +1380,26 @@
           if (r.ok) assistantMsg.id = (await r.json()).id;
         });
       }
-      appendMessageNode(assistantMsg, chat.messages.length - 1);
+      if (state.activeChatId === targetChatId) {
+        appendMessageNode(assistantMsg, chat.messages.length - 1);
+        scrollToBottom();
+      }
       saveGuestChats();
-      scrollToBottom();
+      showToast(t("response_ready", { title: chat.title || t("new_chat") }), targetChatId, 2500);
     } catch (err) {
       stopTypewriter();
       loadingRow.remove();
       showError(err.message || t("err_network"));
     } finally {
-      state.streaming = false;
-      el("send-btn").disabled = false;
+      state.streamingChats.delete(targetChatId);
+      syncSendButtonState();
+      renderSidebar();
     }
   }
 
   function regenerateAt(msgIndex) {
     const chat = getActiveChat();
-    if (!chat || state.streaming) return;
+    if (!chat || state.streamingChats.has(chat.id)) return;
     let userMsg = null;
     for (let i = msgIndex - 1; i >= 0; i--) {
       if (chat.messages[i].role === "user") {
@@ -1736,6 +2116,9 @@
     el("project-modal-title").textContent = project ? project.name : t("new_project");
     el("project-name-input").value = project ? project.name : "";
     el("project-inst-input").value = project ? project.instructions || "" : "";
+    if (el("project-grounded-input")) {
+      el("project-grounded-input").checked = Boolean(project && project.grounded);
+    }
     const isOwner = !project || project.my_role === "owner";
     el("project-delete-btn").classList.toggle("hidden", !project || !isOwner);
     el("project-save-btn").classList.toggle("hidden", Boolean(project && project.my_role === "read"));
@@ -1903,7 +2286,11 @@
     el("sidebar-backdrop").addEventListener("click", closeSidebar);
     el("new-chat-btn").addEventListener("click", () => {
       state.activeProjectId = null;
-      createNewChat(true);
+      state.activeChatId = null;
+      navigateTo("#/chat");
+      renderSidebar();
+      renderActiveChat();
+      el("prompt-input").focus();
     });
     el("search-open-btn").addEventListener("click", openSearchModal);
     el("search-close").addEventListener("click", () => el("search-modal").classList.add("hidden"));
@@ -1935,6 +2322,9 @@
 
     el("focus-select").addEventListener("change", (e) => {
       persistSettings({ default_focus: e.target.value });
+    });
+    el("exam-select")?.addEventListener("change", (e) => {
+      persistSettings({ exam_marks: Number(e.target.value) || 0 });
     });
 
     const promptInput = el("prompt-input");
@@ -2342,18 +2732,19 @@
     el("project-save-btn").addEventListener("click", async () => {
       const name = el("project-name-input").value.trim();
       const instructions = el("project-inst-input").value;
+      const grounded = Boolean(el("project-grounded-input")?.checked);
       if (!name) return;
       if (state.editingProjectId) {
         await apiFetch(`/api/projects/${state.editingProjectId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, instructions }),
+          body: JSON.stringify({ name, instructions, grounded }),
         });
       } else {
         const res = await apiFetch("/api/projects", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, instructions }),
+          body: JSON.stringify({ name, instructions, grounded }),
         });
         if (res.ok) state.activeProjectId = (await res.json()).id;
       }
@@ -2482,6 +2873,29 @@
       setViewerZoom(viewerZoom + (e.deltaY < 0 ? 0.15 : -0.15));
     });
 
+    el("stab-account")?.addEventListener("click", () => {
+      if (state.user) loadMemories();
+    });
+    el("memory-add-btn")?.addEventListener("click", async () => {
+      const inp = el("memory-add-input");
+      const val = inp?.value.trim();
+      if (!val || !state.user) return;
+      const res = await apiFetch("/api/memories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: val }),
+      });
+      if (res.ok) {
+        inp.value = "";
+        loadMemories();
+      }
+    });
+    el("memory-clear-btn")?.addEventListener("click", async () => {
+      if (!state.user) return;
+      const res = await apiFetch("/api/memories", { method: "DELETE" });
+      if (res.ok) loadMemories();
+    });
+
     el("error-dismiss").addEventListener("click", hideError);
     el("error-retry").addEventListener("click", () => {
       if (state.lastRetryPayload) handleSend(state.lastRetryPayload);
@@ -2516,7 +2930,914 @@
       } else if (e.key === "Escape") {
         closeAllModals();
         if (window.innerWidth <= 900) closeSidebar();
+      } else if (!isTyping && !el("view-revise")?.classList.contains("hidden")) {
+        if (e.code === "Space") {
+          e.preventDefault();
+          flipReviseCard();
+        } else if (["1", "2", "3", "4"].includes(e.key)) {
+          gradeCurrentReviseCard(Number(e.key) - 1);
+        }
       }
+    });
+
+    document.querySelectorAll(".nav-route-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        navigateTo(btn.dataset.route || "#/chat");
+        if (window.innerWidth <= 900) closeSidebar();
+      });
+    });
+    window.addEventListener("hashchange", applyHashRoute);
+  }
+
+  // ---------------- Hash Routing & Secondary Views ----------------
+  const VIEW_MAP = {
+    "": "view-chat",
+    "#/chat": "view-chat",
+    "#/doubts": "view-doubts",
+    "#/study": "view-study",
+    "#/revise": "view-revise",
+    "#/plans": "view-plans",
+  };
+
+  function navigateTo(route) {
+    const target = VIEW_MAP[route] ? route : "#/chat";
+    if (window.location.hash !== target) {
+      window.location.hash = target;
+    } else {
+      applyHashRoute();
+    }
+  }
+
+  function applyHashRoute() {
+    const hash = window.location.hash || "#/chat";
+    const viewId = VIEW_MAP[hash] || "view-chat";
+    ["view-chat", "view-doubts", "view-study", "view-revise", "view-plans"].forEach((id) => {
+      el(id)?.classList.toggle("hidden", id !== viewId);
+    });
+    document.querySelectorAll(".nav-route-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.route === hash);
+    });
+    if (viewId === "view-doubts") loadDoubtBook();
+    else if (viewId === "view-study" && typeof loadStudyView === "function") loadStudyView();
+    else if (viewId === "view-revise" && typeof loadReviseView === "function") loadReviseView();
+    else if (viewId === "view-plans" && typeof loadPlansView === "function") loadPlansView();
+  }
+
+  // ---------------- Doubt Book ----------------
+  const doubtState = { subject: "", status: "", q: "", items: [], weak: [] };
+
+  async function loadDoubtBook() {
+    const container = el("view-doubts");
+    if (!container) return;
+    if (!state.user) {
+      container.innerHTML = `<div class="pane-main"><div class="muted-label">${escapeHtml(t("doubts_empty"))}</div></div>`;
+      return;
+    }
+    const params = new URLSearchParams();
+    if (doubtState.subject) params.set("subject", doubtState.subject);
+    if (doubtState.status) params.set("status", doubtState.status);
+    if (doubtState.q) params.set("q", doubtState.q);
+    const [listRes, weakRes] = await Promise.all([
+      apiFetch(`/api/doubts?${params.toString()}`),
+      apiFetch("/api/doubts/weak-topics"),
+    ]);
+    doubtState.items = listRes.ok ? await listRes.json() : [];
+    doubtState.weak = weakRes.ok ? await weakRes.json() : [];
+    renderDoubtBook();
+  }
+
+  function renderDoubtBook() {
+    const container = el("view-doubts");
+    if (!container) return;
+    const subjects = {};
+    doubtState.items.forEach((d) => {
+      subjects[d.subject] = (subjects[d.subject] || 0) + 1;
+    });
+
+    container.innerHTML = `
+      <div class="pane-layout">
+        <aside class="pane-sidebar">
+          <input id="doubt-search-input" class="field-input" type="search" value="${escapeHtml(doubtState.q)}" placeholder="${escapeHtml(t("search_placeholder"))}" />
+          <div class="sidebar-section-label">${escapeHtml(t("all_subjects"))}</div>
+          <div id="doubt-subject-filters"></div>
+          <div class="sidebar-section-label">Status</div>
+          <div id="doubt-status-filters"></div>
+        </aside>
+        <div class="pane-main">
+          <div id="doubt-weak-strip" class="weak-topics-strip"></div>
+          <div id="doubt-cards-list" class="modal-stack"></div>
+        </div>
+      </div>
+    `;
+
+    el("doubt-search-input").addEventListener("input", (e) => {
+      doubtState.q = e.target.value;
+      loadDoubtBook();
+    });
+
+    const subWrap = el("doubt-subject-filters");
+    const allBtn = document.createElement("button");
+    allBtn.type = "button";
+    allBtn.className = "filter-item-btn" + (!doubtState.subject ? " active" : "");
+    allBtn.textContent = t("all_subjects");
+    allBtn.addEventListener("click", () => { doubtState.subject = ""; loadDoubtBook(); });
+    subWrap.appendChild(allBtn);
+    Object.entries(subjects).forEach(([sub, cnt]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "filter-item-btn" + (doubtState.subject === sub ? " active" : "");
+      b.innerHTML = `<span>${escapeHtml(sub)}</span><span>${cnt}</span>`;
+      b.addEventListener("click", () => { doubtState.subject = sub; loadDoubtBook(); });
+      subWrap.appendChild(b);
+    });
+
+    const stWrap = el("doubt-status-filters");
+    [["", "status_all"], ["open", "status_open"], ["revisit", "status_revisit"], ["understood", "status_understood"]].forEach(([val, key]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "filter-item-btn" + (doubtState.status === val ? " active" : "");
+      b.textContent = t(key);
+      b.addEventListener("click", () => { doubtState.status = val; loadDoubtBook(); });
+      stWrap.appendChild(b);
+    });
+
+    const weakWrap = el("doubt-weak-strip");
+    if (doubtState.weak.length) {
+      const lbl = document.createElement("span");
+      lbl.className = "muted-label";
+      lbl.textContent = `${t("weak_topics")}:`;
+      weakWrap.appendChild(lbl);
+      doubtState.weak.forEach((w) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "weak-topic-chip";
+        chip.textContent = `${w.topic} (${w.count})`;
+        chip.addEventListener("click", () => { doubtState.q = w.topic; loadDoubtBook(); });
+        weakWrap.appendChild(chip);
+      });
+    }
+
+    const cardsWrap = el("doubt-cards-list");
+    if (!doubtState.items.length) {
+      cardsWrap.innerHTML = `<div class="muted-label">${escapeHtml(t("doubts_empty"))}</div>`;
+      return;
+    }
+
+    doubtState.items.forEach((d) => {
+      const card = document.createElement("div");
+      card.className = "doubt-card";
+      const meta = document.createElement("div");
+      meta.className = "doubt-card-meta";
+      meta.innerHTML = `<span>${escapeHtml(d.subject)} · ${escapeHtml(d.topic)}</span><span>${escapeHtml(d.status)}</span>`;
+      card.appendChild(meta);
+
+      if (d.image_file_id) {
+        const img = document.createElement("img");
+        img.src = `/api/files/${encodeURIComponent(d.image_file_id)}`;
+        img.alt = "Doubt image";
+        img.className = "doubt-thumb";
+        card.appendChild(img);
+      }
+
+      const qDiv = document.createElement("div");
+      qDiv.textContent = d.question_text;
+      card.appendChild(qDiv);
+
+      const ansDiv = document.createElement("div");
+      ansDiv.className = "doubt-answer assistant-prose hidden";
+      renderMarkdown(ansDiv, d.answer_text || "", false);
+
+      const actions = document.createElement("div");
+      actions.className = "doubt-actions";
+
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className = "btn-secondary btn-sm";
+      toggleBtn.textContent = t("show_answer");
+      toggleBtn.addEventListener("click", () => {
+        const hidden = ansDiv.classList.toggle("hidden");
+        toggleBtn.textContent = hidden ? t("show_answer") : t("hide_answer");
+      });
+
+      const okBtn = document.createElement("button");
+      okBtn.type = "button";
+      okBtn.className = "btn-secondary btn-sm";
+      okBtn.textContent = t("status_understood");
+      okBtn.addEventListener("click", async () => {
+        await apiFetch(`/api/doubts/${d.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "understood" }),
+        });
+        loadDoubtBook();
+      });
+
+      const revBtn = document.createElement("button");
+      revBtn.type = "button";
+      revBtn.className = "btn-secondary btn-sm";
+      revBtn.textContent = t("status_revisit");
+      revBtn.addEventListener("click", async () => {
+        await apiFetch(`/api/doubts/${d.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "revisit" }),
+        });
+        loadDoubtBook();
+      });
+
+      const fcBtn = document.createElement("button");
+      fcBtn.type = "button";
+      fcBtn.className = "btn-secondary btn-sm";
+      fcBtn.textContent = t("make_flashcards");
+      fcBtn.addEventListener("click", async () => {
+        fcBtn.disabled = true;
+        const res = await apiFetch(`/api/doubts/${d.id}/to-flashcards`, { method: "POST" });
+        const data = await res.json().catch(() => ({}));
+        fcBtn.disabled = false;
+        if (res.ok) {
+          fcBtn.textContent = t("added_flashcards", { n: data.added || 0 });
+          if (typeof refreshReviseCount === "function") refreshReviseCount();
+        } else {
+          showError(data.message || t("err_network"));
+        }
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn-danger btn-sm";
+      delBtn.textContent = t("delete");
+      delBtn.addEventListener("click", async () => {
+        await apiFetch(`/api/doubts/${d.id}`, { method: "DELETE" });
+        loadDoubtBook();
+      });
+
+      actions.append(toggleBtn, okBtn, revBtn, fcBtn, delBtn);
+      card.append(actions, ansDiv);
+      cardsWrap.appendChild(card);
+    });
+  }
+
+  // ---------------- Study Pack ----------------
+  const studyState = { packs: [], activePack: null, creating: true, sourceTab: "youtube", activeTab: "summary", ytFallback: false };
+
+  async function loadStudyView() {
+    const container = el("view-study");
+    if (!container) return;
+    if (!state.user) {
+      container.innerHTML = `<div class="pane-main"><div class="muted-label">${escapeHtml(t("study_empty"))}</div></div>`;
+      return;
+    }
+    const res = await apiFetch("/api/study-packs");
+    studyState.packs = res.ok ? await res.json() : [];
+    renderStudyView();
+  }
+
+  function renderStudyView() {
+    const container = el("view-study");
+    if (!container) return;
+    container.innerHTML = `
+      <div class="pane-layout">
+        <aside class="pane-sidebar">
+          <button id="study-new-pack-btn" class="btn-primary btn-sm full-width" type="button">${escapeHtml(t("new_pack"))}</button>
+          <div id="study-packs-list" class="modal-stack"></div>
+        </aside>
+        <div id="study-main-pane" class="pane-main"></div>
+      </div>
+    `;
+
+    el("study-new-pack-btn").addEventListener("click", () => {
+      studyState.creating = true;
+      studyState.activePack = null;
+      studyState.ytFallback = false;
+      renderStudyView();
+    });
+
+    const listEl = el("study-packs-list");
+    studyState.packs.forEach((p) => {
+      const row = document.createElement("div");
+      row.className = "filter-item-btn" + (studyState.activePack?.id === p.id ? " active" : "");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "text-btn";
+      btn.textContent = p.title;
+      btn.addEventListener("click", async () => {
+        const r = await apiFetch(`/api/study-packs/${p.id}`);
+        if (r.ok) {
+          studyState.activePack = await r.json();
+          studyState.creating = false;
+          studyState.activeTab = "summary";
+          renderStudyView();
+        }
+      });
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "text-btn";
+      del.textContent = "×";
+      del.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await apiFetch(`/api/study-packs/${p.id}`, { method: "DELETE" });
+        if (studyState.activePack?.id === p.id) {
+          studyState.activePack = null;
+          studyState.creating = true;
+        }
+        loadStudyView();
+      });
+      row.append(btn, del);
+      listEl.appendChild(row);
+    });
+
+    const main = el("study-main-pane");
+    if (studyState.creating || !studyState.activePack) {
+      renderStudyCreator(main);
+    } else {
+      renderStudyPackDetail(main, studyState.activePack);
+    }
+  }
+
+  function renderStudyCreator(main) {
+    main.innerHTML = `
+      <div class="tab-row">
+        <button class="tab-btn ${studyState.sourceTab === "youtube" ? "active" : ""}" data-st="youtube" type="button">${escapeHtml(t("tab_youtube"))}</button>
+        <button class="tab-btn ${studyState.sourceTab === "file" ? "active" : ""}" data-st="file" type="button">${escapeHtml(t("tab_file"))}</button>
+        <button class="tab-btn ${studyState.sourceTab === "text" ? "active" : ""}" data-st="text" type="button">${escapeHtml(t("tab_text"))}</button>
+      </div>
+      <div id="study-creator-fields" class="modal-stack"></div>
+      <div class="composer-meta-row">
+        <select id="study-lang-select" class="select-inline">
+          <option value="auto">Auto</option>
+          <option value="en">English</option>
+          <option value="hi">हिन्दी (Hindi)</option>
+          <option value="bn">বাংলা (Bengali)</option>
+          <option value="te">తెలుగు (Telugu)</option>
+          <option value="mr">मराठी (Marathi)</option>
+          <option value="ta">தமிழ் (Tamil)</option>
+          <option value="gu">ગુજરાતી (Gujarati)</option>
+          <option value="kn">ಕನ್ನಡ (Kannada)</option>
+          <option value="ml">മലയാളം (Malayalam)</option>
+          <option value="pa">ਪੰਜਾਬੀ (Punjabi)</option>
+          <option value="ur">اردو (Urdu)</option>
+        </select>
+        <button id="study-generate-btn" class="btn-primary btn-sm" type="button">${escapeHtml(t("generate_pack"))}</button>
+      </div>
+      <div id="study-gen-status" class="muted-label hidden"></div>
+    `;
+
+    main.querySelectorAll("[data-st]").forEach((b) => {
+      b.addEventListener("click", () => {
+        studyState.sourceTab = b.dataset.st;
+        studyState.ytFallback = false;
+        renderStudyCreator(main);
+      });
+    });
+
+    const fields = el("study-creator-fields");
+    if (studyState.sourceTab === "youtube") {
+      fields.innerHTML = `
+        <input id="study-yt-url" class="field-input" type="url" placeholder="${escapeHtml(t("yt_url_placeholder"))}" />
+        <textarea id="study-yt-fallback-text" class="field-input ${studyState.ytFallback ? "" : "hidden"}" rows="5" placeholder="${escapeHtml(t("paste_transcript_fallback"))}"></textarea>
+      `;
+    } else if (studyState.sourceTab === "file") {
+      fields.innerHTML = `<input id="study-file-input" class="field-input" type="file" accept=".pdf,.docx,.txt,.csv" />`;
+    } else {
+      fields.innerHTML = `<textarea id="study-paste-text" class="field-input" rows="7" placeholder="${escapeHtml(t("tab_text"))}"></textarea>`;
+    }
+
+    el("study-generate-btn").addEventListener("click", async () => {
+      const status = el("study-gen-status");
+      const form = new FormData();
+      form.append("reply_lang", el("study-lang-select").value);
+      if (studyState.sourceTab === "youtube") {
+        const fallbackTxt = el("study-yt-fallback-text")?.value.trim();
+        const ytUrl = el("study-yt-url")?.value.trim() || "";
+        if (studyState.ytFallback && fallbackTxt) {
+          form.append("source_type", "text");
+          form.append("text", fallbackTxt);
+        } else {
+          if (!ytUrl) {
+            status.textContent = t("yt_url_placeholder");
+            status.classList.remove("hidden");
+            return;
+          }
+          form.append("source_type", "youtube");
+          form.append("youtube_url", ytUrl);
+        }
+      } else if (studyState.sourceTab === "file") {
+        const f = el("study-file-input")?.files?.[0];
+        if (!f) {
+          status.textContent = "Please choose a PDF, DOCX, TXT, or CSV file.";
+          status.classList.remove("hidden");
+          return;
+        }
+        form.append("file", f);
+        form.append("source_type", "file");
+      } else {
+        const txt = el("study-paste-text")?.value.trim() || "";
+        if (!txt) {
+          status.textContent = "Please paste some study notes or text.";
+          status.classList.remove("hidden");
+          return;
+        }
+        form.append("source_type", "text");
+        form.append("text", txt);
+      }
+
+      status.textContent = t("generating_pack");
+      status.classList.remove("hidden");
+      el("study-generate-btn").disabled = true;
+
+      try {
+        const res = await apiFetch("/api/study-packs", { method: "POST", body: form });
+        const data = await res.json();
+        if (!res.ok) {
+          status.textContent = data.message || t("err_network");
+          if (data.code === "youtube_transcript_failed") {
+            studyState.ytFallback = true;
+            el("study-yt-fallback-text")?.classList.remove("hidden");
+          }
+          if (data.code === "limit_reached" && typeof showLimitBanner === "function") showLimitBanner();
+          return;
+        }
+        studyState.activePack = data;
+        studyState.creating = false;
+        studyState.activeTab = "summary";
+        await loadStudyView();
+      } catch (_e) {
+        status.textContent = t("err_network");
+      } finally {
+        el("study-generate-btn").disabled = false;
+      }
+    });
+  }
+
+  function renderStudyPackDetail(main, pack) {
+    const p = pack.payload || {};
+    const tabs = [
+      ["summary", "tab_summary"],
+      ["terms", "tab_terms"],
+      ["flashcards", "tab_flashcards"],
+      ["quiz", "tab_quiz"],
+    ];
+    if (pack.source_type === "youtube" && (p.timestamps || []).length) {
+      tabs.push(["timestamps", "tab_timestamps"]);
+    }
+
+    main.innerHTML = `
+      <div class="project-hub-header">
+        <h2 style="margin:0;font-size:18px;">${escapeHtml(pack.title)}</h2>
+        <button id="study-to-revise-btn" class="btn-secondary btn-sm" type="button">${escapeHtml(t("add_to_revise"))}</button>
+      </div>
+      <div class="tab-row">
+        ${tabs.map(([id, key]) => `<button class="tab-btn ${studyState.activeTab === id ? "active" : ""}" data-ptab="${id}" type="button">${escapeHtml(t(key))}</button>`).join("")}
+      </div>
+      <div id="study-tab-body" class="modal-stack"></div>
+    `;
+
+    el("study-to-revise-btn").addEventListener("click", async () => {
+      const btn = el("study-to-revise-btn");
+      btn.disabled = true;
+      const res = await apiFetch(`/api/study-packs/${pack.id}/to-flashcards`, { method: "POST" });
+      btn.disabled = false;
+      if (res.ok && typeof refreshReviseCount === "function") refreshReviseCount();
+    });
+
+    main.querySelectorAll("[data-ptab]").forEach((b) => {
+      b.addEventListener("click", () => {
+        studyState.activeTab = b.dataset.ptab;
+        renderStudyPackDetail(main, pack);
+      });
+    });
+
+    const body = el("study-tab-body");
+    if (studyState.activeTab === "summary") {
+      const md = (p.summary || []).map((s) => `- ${s}`).join("\n");
+      renderMarkdown(body, md, false);
+    } else if (studyState.activeTab === "terms") {
+      (p.key_terms || []).forEach((kt) => {
+        const card = document.createElement("div");
+        card.className = "doubt-card";
+        card.innerHTML = `<strong>${escapeHtml(kt.term)}</strong><div>${escapeHtml(kt.meaning)}</div>`;
+        body.appendChild(card);
+      });
+    } else if (studyState.activeTab === "flashcards") {
+      (p.flashcards || []).forEach((fc) => {
+        const card = document.createElement("div");
+        card.className = "doubt-card";
+        card.innerHTML = `<strong>${escapeHtml(fc.front)}</strong><div class="muted-label">${escapeHtml(fc.back)}</div>`;
+        body.appendChild(card);
+      });
+    } else if (studyState.activeTab === "quiz") {
+      renderInteractiveQuiz(body, pack.id, p.mcqs || []);
+    } else if (studyState.activeTab === "timestamps") {
+      body.innerHTML = `
+        <div class="yt-player-wrap"><iframe id="study-yt-frame" src="https://www.youtube.com/embed/${encodeURIComponent(pack.source_ref)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div>
+        <div id="study-ts-list" class="yt-matches-list"></div>
+      `;
+      const tsList = el("study-ts-list");
+      (p.timestamps || []).forEach((ts) => {
+        const m = Math.floor(ts.seconds / 60);
+        const s = ts.seconds % 60;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "yt-match-card";
+        btn.innerHTML = `<span class="yt-match-time">▶ ${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}</span><span class="yt-match-label">${escapeHtml(ts.label)}</span>`;
+        btn.addEventListener("click", () => {
+          el("study-yt-frame").src = `https://www.youtube.com/embed/${encodeURIComponent(pack.source_ref)}?start=${ts.seconds}&autoplay=1`;
+        });
+        tsList.appendChild(btn);
+      });
+    }
+  }
+
+  function renderInteractiveQuiz(body, packId, mcqs, subsetIndices = null) {
+    body.innerHTML = "";
+    const indices = subsetIndices || mcqs.map((_, i) => i);
+    const answers = {};
+    const scoreBox = document.createElement("div");
+    scoreBox.className = "muted-label";
+    body.appendChild(scoreBox);
+
+    indices.forEach((origIdx, pos) => {
+      const q = mcqs[origIdx];
+      const card = document.createElement("div");
+      card.className = "quiz-card";
+      const qTitle = document.createElement("div");
+      qTitle.textContent = `${pos + 1}. ${q.question}`;
+      card.appendChild(qTitle);
+
+      const exp = document.createElement("div");
+      exp.className = "muted-label hidden";
+      exp.textContent = q.explanation;
+
+      const optBtns = [];
+      (q.options || []).forEach((opt, oi) => {
+        const ob = document.createElement("button");
+        ob.type = "button";
+        ob.className = "quiz-option";
+        ob.textContent = opt;
+        ob.addEventListener("click", () => {
+          if (answers[origIdx] !== undefined) return;
+          answers[origIdx] = oi;
+          optBtns.forEach((b, bi) => {
+            if (bi === q.answer_index) b.classList.add("correct");
+            else if (bi === oi) b.classList.add("wrong");
+          });
+          exp.classList.remove("hidden");
+
+          if (Object.keys(answers).length === indices.length) {
+            const wrongIndices = indices.filter((idx) => answers[idx] !== mcqs[idx].answer_index);
+            const score = indices.length - wrongIndices.length;
+            scoreBox.textContent = `Score: ${score} / ${indices.length}`;
+            apiFetch(`/api/study-packs/${packId}/quiz-attempt`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ score, total: indices.length }),
+            });
+            if (wrongIndices.length) {
+              const retryBtn = document.createElement("button");
+              retryBtn.type = "button";
+              retryBtn.className = "btn-secondary btn-sm";
+              retryBtn.textContent = t("retry_wrong");
+              retryBtn.addEventListener("click", () => renderInteractiveQuiz(body, packId, mcqs, wrongIndices));
+              body.appendChild(retryBtn);
+            }
+          }
+        });
+        optBtns.push(ob);
+        card.appendChild(ob);
+      });
+      card.appendChild(exp);
+      body.appendChild(card);
+    });
+  }
+
+  // ---------------- Revise Today (SM-2) ----------------
+  const reviseState = { cards: [], idx: 0, flipped: false, reviewed: 0, stats: null };
+
+  async function refreshReviseCount() {
+    const badge = el("nav-revise-count");
+    if (!badge) return;
+    if (!state.user) {
+      badge.classList.add("hidden");
+      return;
+    }
+    const res = await apiFetch("/api/revise/today");
+    if (res.ok) {
+      const data = await res.json();
+      const due = data.counts?.due || 0;
+      badge.textContent = String(due);
+      badge.classList.toggle("hidden", due === 0);
+    }
+  }
+
+  function nextIntervalHint(card, grade) {
+    const ease = Number(card.ease || 2.5);
+    const interval = Number(card.interval_days || 0);
+    const reps = Number(card.repetitions || 0);
+    if (grade === 0) return "1d";
+    if (grade === 1) return `${Math.max(1, Math.round(interval * 1.2))}d`;
+    const base = reps === 0 ? 1 : reps === 1 ? 3 : Math.max(1, Math.round(interval * ease));
+    const finalDays = grade === 3 ? Math.max(1, Math.round(base * 1.3)) : base;
+    return `${finalDays}d`;
+  }
+
+  async function loadReviseView() {
+    const container = el("view-revise");
+    if (!container) return;
+    if (!state.user) {
+      container.innerHTML = `<div class="revise-wrap"><div class="muted-label">${escapeHtml(t("revise_nothing_due"))}</div></div>`;
+      return;
+    }
+    const [todayRes, statsRes] = await Promise.all([
+      apiFetch("/api/revise/today"),
+      apiFetch("/api/revise/stats"),
+    ]);
+    const todayData = todayRes.ok ? await todayRes.json() : { cards: [], counts: { due: 0 } };
+    reviseState.cards = todayData.cards || [];
+    reviseState.idx = 0;
+    reviseState.flipped = false;
+    reviseState.reviewed = 0;
+    reviseState.stats = statsRes.ok ? await statsRes.json() : null;
+    refreshReviseCount();
+    renderReviseView();
+  }
+
+  function flipReviseCard() {
+    if (!reviseState.cards.length || reviseState.idx >= reviseState.cards.length) return;
+    reviseState.flipped = !reviseState.flipped;
+    renderReviseView();
+  }
+
+  async function gradeCurrentReviseCard(grade) {
+    const card = reviseState.cards[reviseState.idx];
+    if (!card || !reviseState.flipped) return;
+    const res = await apiFetch(`/api/revise/${card.id}/grade`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ grade }),
+    });
+    if (res.ok) {
+      reviseState.reviewed += 1;
+      reviseState.idx += 1;
+      reviseState.flipped = false;
+      const statsRes = await apiFetch("/api/revise/stats");
+      if (statsRes.ok) reviseState.stats = await statsRes.json();
+      refreshReviseCount();
+      renderReviseView();
+    }
+  }
+
+  function renderReviseView() {
+    const container = el("view-revise");
+    if (!container) return;
+    const cards = reviseState.cards;
+    const stats = reviseState.stats;
+
+    if (!cards.length && reviseState.reviewed === 0) {
+      container.innerHTML = `
+        <div class="revise-wrap">
+          <div id="revise-progress-block" class="muted-label"></div>
+          <div>${escapeHtml(t("revise_nothing_due"))}</div>
+          <div class="doubt-actions">
+            <a class="btn-secondary btn-sm" href="#/doubts">${escapeHtml(t("nav_doubts"))}</a>
+            <a class="btn-secondary btn-sm" href="#/study">${escapeHtml(t("nav_study"))}</a>
+          </div>
+        </div>
+      `;
+      if (typeof loadWeeklyStatsBlock === "function") loadWeeklyStatsBlock();
+      return;
+    }
+
+    if (reviseState.idx >= cards.length) {
+      container.innerHTML = `
+        <div class="revise-wrap">
+          <div id="revise-progress-block" class="muted-label"></div>
+          <h2 style="margin:0;">${escapeHtml(t("revise_done"))}</h2>
+          <div class="muted-label">${reviseState.reviewed} reviewed · ${escapeHtml(t("revise_streak"))}: ${stats?.streak || 0}d</div>
+          <a class="btn-secondary btn-sm" href="#/study">${escapeHtml(t("nav_study"))}</a>
+        </div>
+      `;
+      if (typeof loadWeeklyStatsBlock === "function") loadWeeklyStatsBlock();
+      return;
+    }
+
+    const card = cards[reviseState.idx];
+    container.innerHTML = `
+      <div class="revise-wrap">
+        <div id="revise-progress-block" class="muted-label"></div>
+        <div class="muted-label">${reviseState.idx + 1} / ${cards.length} · ${escapeHtml(card.subject)}</div>
+        <div id="revise-card-box" class="revise-card" role="button" tabindex="0">
+          <div style="font-weight:600;font-size:16px;">${escapeHtml(card.front)}</div>
+          ${reviseState.flipped ? `<div class="doubt-answer">${escapeHtml(card.back)}</div>` : `<div class="muted-label">${escapeHtml(t("revise_flip"))}</div>`}
+        </div>
+        <div id="revise-grades" class="revise-grade-row ${reviseState.flipped ? "" : "hidden"}"></div>
+      </div>
+    `;
+    if (typeof loadWeeklyStatsBlock === "function") loadWeeklyStatsBlock();
+
+    el("revise-card-box").addEventListener("click", flipReviseCard);
+    const gradesEl = el("revise-grades");
+    [
+      [0, "grade_again"],
+      [1, "grade_hard"],
+      [2, "grade_good"],
+      [3, "grade_easy"],
+    ].forEach(([g, key]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "revise-grade-btn";
+      b.innerHTML = `<span>${g + 1}. ${escapeHtml(t(key))}</span><span class="revise-grade-hint">${nextIntervalHint(card, g)}</span>`;
+      b.addEventListener("click", () => gradeCurrentReviseCard(g));
+      gradesEl.appendChild(b);
+    });
+  }
+
+  // ---------------- Plans, Billing & Weekly Progress ----------------
+  function showLimitBanner() {
+    showError(t("usage_limit_reached"));
+    const banner = el("error-banner");
+    if (!banner) return;
+    let btn = el("limit-see-plans-btn");
+    if (!btn) {
+      btn = document.createElement("button");
+      btn.id = "limit-see-plans-btn";
+      btn.type = "button";
+      btn.className = "btn-secondary btn-sm";
+      btn.textContent = t("see_plans");
+      btn.addEventListener("click", () => {
+        hideError();
+        navigateTo("#/plans");
+      });
+      banner.appendChild(btn);
+    }
+    btn.classList.remove("hidden");
+  }
+
+  async function loadWeeklyStatsBlock() {
+    const block = el("revise-progress-block");
+    if (!block || !state.user) return;
+    const res = await apiFetch("/api/me/stats");
+    if (!res.ok) return;
+    const s = await res.json();
+    block.textContent = t("weekly_progress", {
+      doubts: s.doubts_saved || 0,
+      packs: s.packs_created || 0,
+      cards: s.cards_reviewed || 0,
+      quizzes: s.quizzes_completed || 0,
+      streak: s.streak || 0,
+    });
+  }
+
+  function loadRazorpayScript() {
+    return new Promise((resolve, reject) => {
+      if (window.Razorpay) return resolve();
+      const s = document.createElement("script");
+      s.src = "https://checkout.razorpay.com/v1/checkout.js";
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error("Failed to load checkout"));
+      document.head.appendChild(s);
+    });
+  }
+
+  async function loadPlansView() {
+    const container = el("view-plans");
+    if (!container) return;
+    const cfg = state.config || {};
+    const limits = cfg.plan_limits || {
+      free: { monthly_tokens: 100000, study_packs_per_day: 3 },
+      pro: { monthly_tokens: 2000000, study_packs_per_day: 50 },
+    };
+    const currentPlan = state.settings.plan || "free";
+    const used = state.settings.tokens_used || 0;
+    const limit = state.settings.token_limit || limits[currentPlan]?.monthly_tokens || 100000;
+    const pct = Math.min(100, Math.round((used / limit) * 100));
+    const isTestOrDemo = Boolean(cfg.razorpay_test_mode || cfg.demo_billing);
+
+    container.innerHTML = `
+      <div class="pane-main">
+        <div class="muted-label">${escapeHtml(t("monthly_usage_pct", { pct }))}</div>
+        <div class="usage-bar" style="max-width:420px;"><div class="usage-fill" style="width:${pct}%"></div></div>
+        <div class="plans-grid">
+          <div class="plan-col ${currentPlan === "free" ? "current" : ""}">
+            <strong>${escapeHtml(t("plan_free"))}</strong>
+            <div>₹0 / month</div>
+            <div class="muted-label">${limits.free.monthly_tokens.toLocaleString()} tokens / month</div>
+            <div class="muted-label">${limits.free.study_packs_per_day} study packs / day</div>
+            ${currentPlan === "free" ? `<div class="muted-label">${escapeHtml(t("current_plan"))}</div>` : ""}
+          </div>
+          <div class="plan-col ${currentPlan === "pro" ? "current" : ""}">
+            <strong>${escapeHtml(t("plan_pro"))}</strong>
+            <div>₹${cfg.pro_price_inr || 99} / month</div>
+            <div class="muted-label">${limits.pro.monthly_tokens.toLocaleString()} tokens / month</div>
+            <div class="muted-label">${limits.pro.study_packs_per_day} study packs / day</div>
+            ${
+              currentPlan === "pro"
+                ? `<div class="muted-label">${escapeHtml(t("current_plan"))}</div>`
+                : `<div class="composer-meta-row">
+                     <button id="plan-upgrade-btn" class="btn-primary btn-sm" type="button">${escapeHtml(t("upgrade_pro"))}</button>
+                     ${isTestOrDemo ? `<span class="muted-label">${escapeHtml(t("test_mode"))}</span>` : ""}
+                   </div>`
+            }
+          </div>
+        </div>
+      </div>
+    `;
+
+    const upBtn = el("plan-upgrade-btn");
+    if (upBtn) {
+      upBtn.addEventListener("click", async () => {
+        if (!state.user) return openAuthModal();
+        if (cfg.razorpay_key_id) {
+          upBtn.disabled = true;
+          try {
+            await loadRazorpayScript();
+            const ordRes = await apiFetch("/api/billing/create-order", { method: "POST" });
+            if (!ordRes.ok) {
+              showError((await ordRes.json()).message || t("err_network"));
+              return;
+            }
+            const ord = await ordRes.json();
+            const rzp = new window.Razorpay({
+              key: cfg.razorpay_key_id,
+              amount: ord.amount,
+              currency: ord.currency || "INR",
+              order_id: ord.id,
+              name: cfg.app_name || "Percepta",
+              handler: async (resp) => {
+                const vRes = await apiFetch("/api/billing/verify", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify(resp),
+                });
+                if (vRes.ok) {
+                  await refreshAuthAndData();
+                  loadPlansView();
+                } else {
+                  showError((await vRes.json()).message || t("err_network"));
+                }
+              },
+            });
+            rzp.open();
+          } catch (_e) {
+            showError(t("err_network"));
+          } finally {
+            upBtn.disabled = false;
+          }
+        } else if (cfg.demo_billing) {
+          if (!confirm(t("demo_pay_confirm"))) return;
+          const res = await apiFetch("/api/billing/demo-upgrade", { method: "POST" });
+          if (res.ok) {
+            await refreshAuthAndData();
+            loadPlansView();
+          } else {
+            showError((await res.json()).message || t("err_network"));
+          }
+        } else {
+          showError("Billing is not configured.");
+        }
+      });
+    }
+  }
+
+  async function loadMemories() {
+    const listEl = el("memory-list");
+    if (!listEl || !state.user) return;
+    const res = await apiFetch("/api/memories");
+    const items = res.ok ? await res.json() : [];
+    listEl.innerHTML = "";
+    if (!items.length) {
+      listEl.innerHTML = `<div class="muted-label">${escapeHtml(t("memories_empty"))}</div>`;
+      return;
+    }
+    items.forEach((m) => {
+      const row = document.createElement("div");
+      row.className = "member-row";
+      const txt = document.createElement("span");
+      txt.style.flex = "1";
+      txt.textContent = m.content;
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "text-btn";
+      editBtn.textContent = t("edit");
+      editBtn.addEventListener("click", async () => {
+        const next = prompt(t("edit"), m.content);
+        if (!next || !next.trim()) return;
+        const r = await apiFetch(`/api/memories/${m.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content: next.trim() }),
+        });
+        if (r.ok) loadMemories();
+      });
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "text-btn";
+      delBtn.textContent = "×";
+      delBtn.addEventListener("click", async () => {
+        const r = await apiFetch(`/api/memories/${m.id}`, { method: "DELETE" });
+        if (r.ok) loadMemories();
+      });
+      row.append(txt, editBtn, delBtn);
+      listEl.appendChild(row);
     });
   }
 

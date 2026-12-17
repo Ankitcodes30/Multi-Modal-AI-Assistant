@@ -9,8 +9,8 @@ from config import MAX_OUTPUT_TOKENS, PROVIDER_ENV_KEYS, PROVIDER_MODELS
 
 logger = logging.getLogger("percepta.providers")
 
-RETRYABLE_CODES = (429, 404, 503)
-RETRYABLE_TOKENS = ("429", "404", "503", "RESOURCE_EXHAUSTED", "NOT_FOUND", "UNAVAILABLE", "rate_limit")
+RETRYABLE_CODES = (429, 404, 500, 503)
+RETRYABLE_TOKENS = ("429", "404", "500", "503", "RESOURCE_EXHAUSTED", "NOT_FOUND", "UNAVAILABLE", "INTERNAL", "rate_limit", "timeout")
 
 
 def is_retryable_error(exc: Exception) -> bool:

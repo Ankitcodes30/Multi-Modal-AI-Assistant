@@ -5,11 +5,12 @@ import re
 from gtts import gTTS
 
 DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+ALLOWED_TTS_LANGS = {"en", "hi", "bn", "te", "mr", "ta", "gu", "kn", "ml", "pa", "ur"}
 
 
 def detect_tts_lang(text: str, reply_lang: str = "auto") -> str:
     """Follow reply_lang when explicit; when auto, detect Devanagari for 'hi' else 'en'."""
-    if reply_lang in ("en", "hi"):
+    if reply_lang in ALLOWED_TTS_LANGS:
         return reply_lang
     if text and DEVANAGARI_RE.search(text):
         return "hi"
@@ -42,7 +43,7 @@ def text_to_speech_bytes(text: str, lang: str = "en", tld: str = "com") -> bytes
     if len(clean_text) > 1500:
         clean_text = clean_text[:1500] + "..."
 
-    tts_lang = lang if lang in ("en", "hi") else "en"
+    tts_lang = lang if lang in ALLOWED_TTS_LANGS else "en"
     tts_tld = tld if (tts_lang == "en" and tld in ALLOWED_TLDS) else "com"
     buf = io.BytesIO()
     tts = gTTS(text=clean_text, lang=tts_lang, tld=tts_tld, slow=False)

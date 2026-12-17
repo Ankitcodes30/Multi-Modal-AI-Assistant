@@ -118,6 +118,7 @@ class GeminiProvider(Provider):
             system_instruction=system_instruction or None,
             temperature=temperature,
             max_output_tokens=max_output_tokens,
+            http_options={"timeout": 30000},
         )
 
         for model_name in self.ordered_models(model):

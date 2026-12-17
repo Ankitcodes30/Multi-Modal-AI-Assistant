@@ -22,8 +22,9 @@
       </div>
 
       <div class="topbar-right">
-        <button id="theme-toggle" class="icon-btn" type="button" data-i18n-aria="theme" data-i18n-title="theme">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <button id="theme-toggle" class="icon-btn theme-toggle-btn" type="button" data-i18n-aria="theme" data-i18n-title="theme">
+          <svg class="theme-icon theme-icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg class="theme-icon theme-icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         </button>
         <button id="settings-open" class="icon-btn" type="button" data-i18n-aria="settings" data-i18n-title="settings">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -40,6 +41,19 @@
           <button id="new-chat-btn" class="btn-secondary full-width" type="button">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             <span data-i18n="new_chat"></span>
+          </button>
+          <button id="nav-doubts-btn" class="btn-secondary full-width nav-route-btn" data-route="#/doubts" type="button">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+            <span data-i18n="nav_doubts"></span>
+          </button>
+          <button id="nav-study-btn" class="btn-secondary full-width nav-route-btn" data-route="#/study" type="button">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            <span data-i18n="nav_study"></span>
+          </button>
+          <button id="nav-revise-btn" class="btn-secondary full-width nav-route-btn" data-route="#/revise" type="button">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            <span data-i18n="nav_revise"></span>
+            <span id="nav-revise-count" class="nav-count-badge hidden">0</span>
           </button>
           <button id="yt-nav-open-btn" class="btn-secondary full-width" type="button">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
@@ -167,8 +181,10 @@
           </div>
         </div>
 
-        <!-- Scrollable Chat Canvas -->
-        <div id="chat-scroll" class="chat-scroll">
+        <!-- Chat View -->
+        <div id="view-chat" class="app-view">
+          <!-- Scrollable Chat Canvas -->
+          <div id="chat-scroll" class="chat-scroll">
           <div class="chat-canvas">
             <div id="empty-state" class="empty-state">
               <h1 id="empty-brand" class="empty-brand"></h1>
@@ -257,11 +273,20 @@
 
           <div class="composer-meta-row">
             <select id="model-select" class="select-inline" aria-label="Model"></select>
+            <span id="model-usage-pill" class="model-usage-pill">0%</span>
             <select id="focus-select" class="select-inline" aria-label="Focus"></select>
+            <select id="exam-select" class="select-inline" aria-label="Answer style"></select>
           </div>
 
           <div class="mistake-note" data-i18n="mistake_note"></div>
         </div>
+        </div>
+
+        <!-- Secondary Views (Hash Routed) -->
+        <section id="view-doubts" class="app-view hidden" aria-label="Doubt Book"></section>
+        <section id="view-study" class="app-view hidden" aria-label="Study"></section>
+        <section id="view-revise" class="app-view hidden" aria-label="Revise"></section>
+        <section id="view-plans" class="app-view hidden" aria-label="Plans"></section>
       </main>
 
       <!-- Right-side 320px Image Tools Drawer -->
@@ -387,7 +412,16 @@
         <select id="setting-reply-lang" class="field-input">
           <option value="auto" data-i18n="lang_auto"></option>
           <option value="en">English</option>
-          <option value="hi">हिन्दी</option>
+          <option value="hi">हिन्दी (Hindi)</option>
+          <option value="bn">বাংলা (Bengali)</option>
+          <option value="te">తెలుగు (Telugu)</option>
+          <option value="mr">मराठी (Marathi)</option>
+          <option value="ta">தமிழ் (Tamil)</option>
+          <option value="gu">ગુજરાતી (Gujarati)</option>
+          <option value="kn">ಕನ್ನಡ (Kannada)</option>
+          <option value="ml">മലയാളം (Malayalam)</option>
+          <option value="pa">ਪੰਜਾਬੀ (Punjabi)</option>
+          <option value="ur">اردو (Urdu)</option>
         </select>
 
         <label class="slider-label"><span data-i18n="temperature"></span><span id="setting-temp-val">0.7</span></label>
@@ -428,6 +462,15 @@
         </div>
         <div id="account-logged-out-note" class="muted-label" data-i18n="sign_in"></div>
         <div id="account-logged-in-controls" class="modal-stack hidden">
+          <div id="memory-section" class="modal-stack">
+            <label class="field-label" data-i18n="saved_memories"></label>
+            <div class="member-add-row">
+              <input id="memory-add-input" class="field-input" type="text" data-i18n-placeholder="memory_placeholder" />
+              <button id="memory-add-btn" class="btn-secondary btn-sm" type="button" data-i18n="add_memory"></button>
+            </div>
+            <div id="memory-list" class="project-members-list"></div>
+            <button id="memory-clear-btn" class="btn-secondary btn-sm" type="button" data-i18n="clear_memories"></button>
+          </div>
           <button id="export-account-btn" class="btn-secondary" type="button" data-i18n="export_my_data"></button>
           <button id="logout-all-btn" class="btn-secondary" type="button" data-i18n="sign_out_all"></button>
           <div class="danger-zone">
@@ -527,6 +570,10 @@
         <input id="project-name-input" class="field-input" type="text" />
         <label class="field-label" for="project-inst-input" data-i18n="project_instructions"></label>
         <textarea id="project-inst-input" class="field-input" rows="3"></textarea>
+        <label class="toggle-row" for="project-grounded-input">
+          <input id="project-grounded-input" type="checkbox" />
+          <span data-i18n="project_grounded"></span>
+        </label>
         <input id="project-file-upload" type="file" accept=".pdf,.txt,.docx,.csv" class="hidden" />
         <div id="project-members-section" class="hidden modal-stack">
           <label class="field-label" data-i18n="project_members"></label>
@@ -601,6 +648,7 @@
   <script src="/static/vendor/marked.min.js"></script>
   <script src="/static/vendor/purify.min.js"></script>
   <script src="/static/vendor/highlight.min.js"></script>
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
   <script src="/static/app.js"></script>
 </body>
 </html>

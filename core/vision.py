@@ -22,9 +22,12 @@ def process_image(
     edge_detection: bool = False,
     brightness: float = 1.0,
     contrast: float = 1.0,
+    max_dim: int = 1600,
 ) -> bytes:
     """Apply OpenCV/PIL transforms to raw image bytes and return JPEG bytes."""
     image = _load_rgb_image(image_bytes)
+    if max_dim and max(image.size) > max_dim:
+        image.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
 
     if edge_detection:
         img_np = np.array(image)
@@ -41,7 +44,7 @@ def process_image(
             image = ImageEnhance.Contrast(image).enhance(contrast)
 
     out = io.BytesIO()
-    image.save(out, format="JPEG", quality=92)
+    image.save(out, format="JPEG", quality=85)
     return out.getvalue()
 
 
